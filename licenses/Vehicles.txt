@@ -1,0 +1,49 @@
+Vehicle meshes
+
+The wireframes in android/src/main/assets/stage are baked by tools/vehicle/bake.py
+from the models below. Each is licensed under Creative Commons Attribution 4.0
+International (https://creativecommons.org/licenses/by/4.0/). The bake welds
+vertices, drops interior parts, and keeps crease and seam edges, so every asset
+is a modified version of its source.
+
+Prius.glb
+  Title:   Toyota Prius
+  Author:  Airplane Chef (https://sketchfab.com/AirplaneChef)
+  Source:  https://sketchfab.com/3d-models/toyota-prius-aa599d492d3d4618a1bf5f3786e1bbd9
+  License: CC-BY-4.0
+  Changes: Reshaped the earlier Prius donor to the 2016 proportions. New bonnet, fascias, lights, liftgate, mirrors, aerial and trim. Dimension reference at https://global.toyota/en/prius20th/evolution/4th/
+
+Sedan.glb
+  Title:   Honda Civic Coupe 2020 Metaverse Green
+  Author:  navix85 (https://sketchfab.com/navix85)
+  Source:  https://sketchfab.com/3d-models/honda-civic-coupe-2020-metaverse-green-44603eb069014944a0d2ea56de5a88e9
+  License: CC-BY-4.0
+  Changes: Scaled and aligned the coupe, simplified brakes and added door, mirror and rim details.
+
+Hatchback.glb
+  Title:   Nissan Leaf 2018
+  Author:  yokada000 (https://sketchfab.com/yokada000)
+  Source:  https://sketchfab.com/3d-models/nissan-leaf-2018-424e21ec6667481eb86a7faf59061843
+  License: CC-BY-4.0
+  Changes: Reassembled shell and wheels, simplified geometry and added glazing, mirrors, handles and door seams.
+
+Suv.glb
+  Title:   Mazda CX-5
+  Author:  tnnv (https://sketchfab.com/tnnv)
+  Source:  https://sketchfab.com/3d-models/mazda-cx-5-0ca0354c7b2a41bbb84c835ff046e8e5
+  License: CC-BY-4.0
+  Changes: Simplified body, wheels and grille. Removed badges and separated glass and trim.
+
+Truck.glb
+  Title:   Ford F150 Tremor
+  Author:  David_Holiday (https://sketchfab.com/David_Holiday)
+  Source:  https://sketchfab.com/3d-models/ford-f150-tremor-9d08472f29d146e2b37475f9725aad97
+  License: CC-BY-4.0
+  Changes: Simplified the wheels and shortened the antenna. Added door and bonnet seams, a tailgate, rear lamp outlines and a bumper step.
+
+Van.glb
+  Title:   Generic passenger car pack
+  Author:  Comrade1280 (https://sketchfab.com/comrade1280)
+  Source:  https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5
+  License: CC-BY-4.0
+  Changes: Isolated the minivan, aligned it with the stage and refined the wheel lines.

@@ -1,0 +1,26 @@
+{
+  "Prius": {
+    "path": "glbs/000-142/aa599d492d3d4618a1bf5f3786e1bbd9.glb",
+    "sha256": "63c916815a16207353f0669fb3dcd1255fe2b078e785769865da45979453951d"
+  },
+  "Sedan": {
+    "path": "glbs/000-147/44603eb069014944a0d2ea56de5a88e9.glb",
+    "sha256": "23e421e80677959f9826855d30ba0720d251b627bdad4b092ab8d2d78ca31d10"
+  },
+  "Hatchback": {
+    "path": "glbs/000-091/424e21ec6667481eb86a7faf59061843.glb",
+    "sha256": "095377978249535f6b6764ef860fdd07dde10d4035aa5687f06b326f793d6215"
+  },
+  "Suv": {
+    "path": "glbs/000-030/0ca0354c7b2a41bbb84c835ff046e8e5.glb",
+    "sha256": "dd683a90f09d1f20ee367db67b6022d6869f5e5324de84b223158d48cd33774c"
+  },
+  "Truck": {
+    "path": "glbs/000-002/9d08472f29d146e2b37475f9725aad97.glb",
+    "sha256": "2588afc0a86d5ad982123ccec6af112886c81d548176a6467d026e5cbc570c51"
+  },
+  "Van": {
+    "path": "glbs/000-102/20f9af9b8a404d5cb022ac6fe87f21f5.glb",
+    "sha256": "a2d5667f3a1d47fa0dbb84cf2cf76b8aeee6a69f7fff209af09973c625f9be6e"
+  }
+}

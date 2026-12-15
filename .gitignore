@@ -1,0 +1,15 @@
+.gradle/
+.kotlin/
+.idea/
+.work/
+**/build/
+local.properties
+*.iml
+.DS_Store
+*.jks
+*.keystore
+__pycache__/
+xcuserdata/
+*.xcuserstate
+ios/shots/
+.claude/settings.local.json

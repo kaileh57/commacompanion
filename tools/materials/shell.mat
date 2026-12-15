@@ -1,0 +1,47 @@
+material {
+    name : Shell,
+    shadingModel : unlit,
+    culling : none,
+    requires : [custom0],
+    variables : [surface, local],
+    parameters : [
+        { type : float3, name : ink },
+        { type : float3, name : canvas }
+    ]
+}
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.surface = getCustom0();
+        material.local = getPosition();
+    }
+}
+fragment {
+    // Anti-aliased body-section lines. Fade sub-pixel intervals out during the drop.
+    float section(float value) {
+        float width = max(.0001, fwidth(value));
+        float dist = abs(fract(value + .5) - .5) / width;
+        return (1. - smoothstep(0., 1., dist)) * (1. - smoothstep(.13, .34, width));
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec3 n = normalize(variable_surface.xyz);
+        vec3 view = getWorldViewVector();
+        float finish = variable_surface.w;
+        float edge = 1. - min(1., abs(dot(n,view)));
+        float rim = .19 * pow(edge,3.) + .56 * pow(edge,11.);
+        float upper = max(0., n.y);
+        float streak = 1. - smoothstep(.0, .17, abs(reflect(-view,n).y - .54));
+        float shoulder = smoothstep(.46,.89,upper);
+        float ink = (.035 + .065 * upper + .037 * shoulder + .092 * streak) * finish + rim * (.39 + finish*.61);
+        vec3 p = variable_local.xyz;
+        float side = smoothstep(.35, .88, abs(n.z));
+        float ribs = section((p.x + .09*p.y*p.y + .048*p.z*p.z)*4.4);
+        float bands = section((p.y - p.x*.056 + .05*abs(p.z))*7.);
+        float seams = section(p.z*5.5);
+        float runs = mix(seams, bands, side);
+        float envelope = (1. - smoothstep(.93, 1., edge)) * smoothstep(.44, .86, finish);
+        ink += max(ribs,runs)*.125*envelope;
+        material.baseColor = vec4(mix(materialParams.canvas, materialParams.ink, ink), 1.);
+    }
+}

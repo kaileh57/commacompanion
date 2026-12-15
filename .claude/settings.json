@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/design_check.py\" --hook",
+            "timeout": 10,
+            "statusMessage": "Checking design rules"
+          }
+        ]
+      }
+    ]
+  }
+}
