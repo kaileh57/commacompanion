@@ -18,6 +18,7 @@ This is a UI mock. Every vehicle, drive and device value is demo data, and neith
 | `DESIGN.md` | The original design brief. The apps depart from it in places, for example they do not draw the comma device on the car. |
 | `CLAUDE.md` | Rules for coding agents: banned patterns, spacing scale and file size limits. |
 | `licenses/` | Attribution for the car meshes and the Lucide icons. |
+| `LICENSE` | The MIT licence for the code. |
 
 The Gradle root is the repository root, so the Android modules are `:core` and `:android`.
 
@@ -113,4 +114,4 @@ A UI change belongs on both platforms. Keep the layout and copy the same, and us
 
 The car wireframes are baked from Creative Commons Attribution 4.0 models by the scripts in `tools/vehicle`. `licenses/Vehicles.txt` credits each author and lists the changes. The icons are from Lucide under the ISC licence. The demo camera clips are rendered in Blender by `tools/media/coast.py` and contain no real footage.
 
-The repository has no licence file for the code.
+The code is under the MIT licence in the `LICENSE` file. The car meshes and icons keep their own licences.
