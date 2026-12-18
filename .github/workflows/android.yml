@@ -184,9 +184,10 @@ jobs:
           while read -r tag draft id; do
             [ -n "$tag" ] && [ "$draft" = false ] && [ "$(number "$tag")" -gt "$highest" ] && highest=$(number "$tag")
           done <<< "$releases"
+          # A build overtaken by a newer one is not a failure: the newer release stays.
           if [ "$highest" -gt "$GITHUB_RUN_NUMBER" ]; then
-            echo "::error::v0.1.$highest is newer than $TAG, so $TAG is not published."
-            exit 1
+            echo "::warning::v0.1.$highest is newer than $TAG, so $TAG is not published."
+            exit 0
           fi
           # A draft left by a create that was stopped part way is removed and made again.
           while read -r tag draft id; do
@@ -194,9 +195,17 @@ jobs:
           done <<< "$releases"
           notes="Built from $GITHUB_SHA. Install over the last build; your comma's pairing is kept."
           if [ "$highest" = "$GITHUB_RUN_NUMBER" ]; then
-            # A re-run: the release is live. An APK already there stays; a missing one is uploaded.
-            assets=$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[].name')
-            grep -qx commacompanion.apk <<< "$assets" || gh release upload "$TAG" commacompanion.apk --repo "$REPO"
+            # A re-run: the release is live. A whole APK already there stays; one an upload left unfinished is
+            # replaced. The release is made the latest again, in case another took its place.
+            assets=$(gh api "repos/$REPO/releases/tags/$TAG" \
+              --jq '.assets[] | select(.name == "commacompanion.apk") | "\(.state) \(.id)"')
+            if ! grep -q '^uploaded ' <<< "$assets"; then
+              while read -r state id; do
+                if [ -n "$id" ]; then gh api -X DELETE "repos/$REPO/releases/assets/$id"; fi
+              done <<< "$assets"
+              gh release upload "$TAG" commacompanion.apk --repo "$REPO"
+            fi
+            gh release edit "$TAG" --repo "$REPO" --latest > /dev/null
           else
             gh release create "$TAG" commacompanion.apk --repo "$REPO" --target "$GITHUB_SHA" --title "$TAG" --latest \
               --notes "$notes"
