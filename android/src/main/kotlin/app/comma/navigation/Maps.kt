@@ -25,8 +25,31 @@ internal object Maps {
     private const val DAY_MS = 86_400_000L
     private const val REMEMBERED = 64
 
-    /** False without a key, and once Google's map has failed to load: the app then stays offline. */
+    /**
+     * True while Google's map can draw: the build carries a key, since the Maps SDK reads one only from the manifest,
+     * and the map has not failed to load.
+     */
+    var tiles by mutableStateOf(BuildConfig.MAPS_KEY.isNotEmpty())
+
+    /** True while place search and routes have a key, the driver's own or the build's. */
     var live by mutableStateOf(BuildConfig.MAPS_KEY.isNotEmpty())
+
+    /** True once Google turned the key away, until another key is entered. */
+    var refused by mutableStateOf(false)
+
+    /** True when the driver entered a key on this phone. */
+    var own by mutableStateOf(false)
+        private set
+
+    /** Keeps the driver's own key, or forgets it with an empty [text]. False when [text] is not a Google key. */
+    fun useKey(text: String): Boolean {
+        if (text.isEmpty()) MapsKey.clear() else if (!MapsKey.save(text)) return false
+        live = MapsKey.value.isNotEmpty()
+        own = MapsKey.own
+        refused = false
+        synchronized(searches) { searches.clear() }
+        return true
+    }
 
     /** The simulated car is parked here, until the phone says where it really is. */
     val parked = Point(0.0, 0.0)
@@ -42,6 +65,9 @@ internal object Maps {
     fun attach(context: Context) {
         folder = File(context.filesDir, "routes").apply { mkdirs() }
         counts = context.getSharedPreferences("maps-use", Context.MODE_PRIVATE)
+        MapsKey.attach(context)
+        live = MapsKey.value.isNotEmpty()
+        own = MapsKey.own
     }
 
     private fun key(place: Place, origin: Point): String {

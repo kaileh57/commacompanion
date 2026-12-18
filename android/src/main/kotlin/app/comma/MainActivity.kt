@@ -66,6 +66,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        app.comma.link.CarLink.started()
+        // A start the system refused while the app was in the background is made now, in front.
+        if ((application as CompanionApp).garage.value?.active != null && !DriveService.running) DriveService.start(this)
+    }
+
+    override fun onStop() {
+        app.comma.link.CarLink.stopped()
+        super.onStop()
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         // Newer systems shrink the window by themselves as the driver swipes home.

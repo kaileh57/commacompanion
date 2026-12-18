@@ -88,10 +88,16 @@ fun lanePrompt(need: Side?, car: CarLive, waited: Long = 0): LanePrompt? {
 }
 
 /** Where the destination stands on its way to the car. The ride never waits for it. */
-enum class Handoff(val label: String) { Sending("Sending"), OnCar("On car"), Failed("Not sent"), Phone("Phone only") }
+enum class Handoff(val label: String) {
+    Sending("Sending"), OnCar("On car"), Failed("Not sent"), Phone("Phone only"),
+    /** The link to a paired comma dropped; the car keeps driving what it holds. */
+    Away("Comma not connected"),
+    /** The comma answers in a form this app cannot read, so where the route stands is unknown. */
+    Unreadable("Status unreadable")
+}
 
 /** Navigation on the device arrived after the release branch was cut; a release car cannot take a destination. */
-val VehicleState.navigates get() = branch != "release"
+val VehicleState.navigates get() = ble || branch != "release"
 
 /** How long a destination takes to reach the car, or to give up trying. */
 val ConnectionState.sendMs get() = when (this) {

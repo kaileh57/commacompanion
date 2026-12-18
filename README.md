@@ -2,7 +2,7 @@
 
 A native companion app for comma devices, built twice: Jetpack Compose on Android and SwiftUI on iOS. Both apps share one layout, one set of design tokens and the same copy.
 
-This is a UI mock. Every vehicle, drive and device value is demo data, and neither app connects to a comma device or to comma's servers. The project is unofficial and is not affiliated with comma.ai.
+The Android app pairs with a comma running TurnPilot over Bluetooth and sends it routes. Without a paired comma, both apps run on demo data, and neither connects to comma's servers. The project is unofficial and is not affiliated with comma.ai.
 
 ![Home and drive screens on Android and iOS](docs/showcase.png)
 
@@ -37,13 +37,62 @@ To work in Android Studio instead, open the repository root and run the `android
 
 ### Optional: add a Google Maps key
 
-Without a key, the app draws its own offline map and a built-in demo route. With a key, it uses Google Maps tiles, place search and real routes. The build reads the key from the `MAPS_API_KEY` environment variable:
+Without a key, the app draws its own offline map and a built-in demo route. With a key, it uses Google place search and real routes, and a build that carries the key also draws Google Maps tiles. To use your own key without building the app, open **Location & Nav**, tap **Google Maps key** and paste it. The app keeps it encrypted with the Android Keystore and sends it only to Google. The Maps SDK reads a key only from the APK's manifest, so a pasted key does not turn on Google's map tiles.
+
+The build reads the key from the `MAPS_API_KEY` environment variable:
 
 ```bash
 MAPS_API_KEY=YOUR_KEY ./gradlew :android:installDebug
 ```
 
 On a Mac, the build also reads a login Keychain item named `comma-maps-api-key`. The key needs the Maps SDK for Android, Places API (New) and Routes API enabled. The app stops at 300 searches and 60 route requests a day. Device tests build without the key, so they don't spend against it.
+
+## Drive with TurnPilot
+
+The Android app sends routes to a comma running [TurnPilot](https://github.com/kaileh57/turnpilot), a sunnypilot fork that follows a route the phone plans. The phone talks to the comma over sunnypilot's own Bluetooth pairing, so it needs no cloud account and no shared Wi-Fi. The iOS app shows trips but does not send them.
+
+### Install
+
+Every push to `main` runs the tests and publishes a new APK, built without a Google Maps key, to the [latest release](https://github.com/kaileh57/commacompanion/releases/tag/latest). On the phone:
+
+1. Open https://github.com/kaileh57/commacompanion/releases/download/latest/commacompanion.apk and open the downloaded file.
+2. Allow your browser to install apps when Android asks.
+
+Each build is signed with the same key, so a new APK installs over the last one and keeps the comma's pairing.
+
+To build it yourself, run `./gradlew :android:assembleDebug` and install `android/build/outputs/apk/debug/android-debug.apk` with `adb install -r`. A build made with a Google Maps key carries that key inside the APK. Restrict the key in the Google Cloud console to the package `app.comma.companion` and your signing certificate before you share the file.
+
+### Pair the comma
+
+1. On the comma, open **Connect phone**. It shows an eight-digit code.
+2. In the app, open the car list at the top of the home screen and tap **Pair comma**.
+3. Type the code and tap **Pair**. Allow **Nearby devices** when Android asks.
+4. The app shows six digits. Check that the comma shows the same six, then tap **Allow** on the comma.
+
+The comma joins the car list. The app reconnects by itself while it is open or a drive is running. To unpair, tap **Bluetooth** on the home screen, then **Forget comma**. Remove the phone on the comma too.
+
+### Drive
+
+1. Tap **Start Drive**, search for a place and check the route.
+2. Tap **Start Drive** again. The trip bar reads **On car** once the comma confirms the route. If the comma does not confirm it within 5 seconds, the bar says why; tap it to send the route again.
+3. The trip screen follows the comma's own position and route state. When openpilot can't make a turn, the comma asks the phone for a new route and the app answers on its own.
+4. Tap **End**, or end the drive on the comma.
+
+The app never controls the turn signal. On a car where openpilot can't signal, such as a 2016 Prius, the lane prompts ask the driver to use the stalk.
+
+With a paired comma, places come from Photon and routes from the Valhalla server run by FOSSGIS, both built on OpenStreetMap. Those services receive the search text and the car's position. Google Maps is not used for a paired comma. The route server is a single volunteer server with no uptime promise, so the app asks it at most once a second and says so plainly when it fails.
+
+### Debug a trip
+
+Every route document the app writes to the comma is saved as one JSON line in `trip-<start time>.jsonl`. Copy them off the phone with:
+
+```bash
+adb pull /sdcard/Android/data/app.comma.companion/files/turnpilot
+```
+
+Debug builds also carry a stand-in comma, `StandIn` in `android/src/debug`, that sets the link, car position and route answers by broadcast. Use it to check the car screens on an emulator, which has no comma to pair with.
+
+With the `turnpilot` repository checked out beside this one, `:android:testDebugUnitTest` pairs with sunnypilot's own Bluetooth engine and has TurnPilot's parser read the app's route documents. To also send one real Photon search and one Valhalla route, set `OSM_LIVE=1`.
 
 ## Run the iOS app
 
@@ -112,6 +161,6 @@ A UI change belongs on both platforms. Keep the layout and copy the same, and us
 
 ## Assets and licences
 
-The car wireframes are baked from Creative Commons Attribution 4.0 models by the scripts in `tools/vehicle`. `licenses/Vehicles.txt` credits each author and lists the changes. The icons are from Lucide under the ISC licence. The demo camera clips are rendered in Blender by `tools/media/coast.py` and contain no real footage.
+The car wireframes are baked from Creative Commons Attribution 4.0 models by the scripts in `tools/vehicle`. `licenses/Vehicles.txt` credits each author and lists the changes. The icons are from Lucide under the ISC licence. The Bluetooth link uses Bouncy Castle under the MIT licence, credited in `licenses/Crypto.txt`. Places and routes for a paired comma use OpenStreetMap data, credited in `licenses/Maps.txt`. The demo camera clips are rendered in Blender by `tools/media/coast.py` and contain no real footage.
 
 The code is under the MIT licence in the `LICENSE` file. The car meshes and icons keep their own licences.

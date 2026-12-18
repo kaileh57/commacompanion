@@ -50,11 +50,17 @@ fun GarageHeader(v: VehicleState, presence: String, metric: Boolean, expanded: B
                     Glyph(R.drawable.ic_chevron_down, colors.muted, Space.gutter - Space.xs)
                 }
             }
-            app.comma.navigation.GarageStatus(DemoCar.parked(v), metric, compact)
+            // A paired comma reports its own state over Bluetooth; a demo car acts it out.
+            app.comma.navigation.GarageStatus(if (v.ble) app.comma.navigation.carLive() else DemoCar.parked(v),
+                metric, compact)
             Row(Modifier.padding(top = Space.xs), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                Crossfade(v.connection.icon, label = "Link") { Glyph(it, colors.muted, Space.md) }
-                Crossfade(presence, label = "Presence") { Label(it, Type.small, colors.muted) }
+                Crossfade(if (v.ble) R.drawable.ic_bluetooth else v.connection.icon, label = "Link") {
+                    Glyph(it, colors.muted, Space.md)
+                }
+                Crossfade(if (v.ble) app.comma.link.reach() else presence, label = "Presence") {
+                    Label(it, Type.small, colors.muted)
+                }
             }
         }
     }
@@ -101,7 +107,8 @@ fun Shortcuts(v: VehicleState, open: (Panel) -> Unit, dense: Boolean) {
     val width = maxWidth / LocalDensity.current.fontScale
     val small = width < 308.dp
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        val actions = listOf(
+        // Bluetooth carries routes and status only, so a paired comma offers just its link.
+        val actions = if (v.ble) listOf(Triple(R.drawable.ic_bluetooth, "Bluetooth", Panel.Connection)) else listOf(
             Triple(R.drawable.ic_camera, if (width < 241.dp) "Snap" else "Snapshot", Panel.Snapshot),
             Triple(R.drawable.ic_crown, "Prime", Panel.Prime),
             Triple(if (v.online) R.drawable.ic_radio else R.drawable.ic_zap,

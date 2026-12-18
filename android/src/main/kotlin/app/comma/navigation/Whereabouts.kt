@@ -26,6 +26,8 @@ internal object Whereabouts {
     private const val WAIT_MS = 6_000L
     /** Fixes closer together than this are the same parking spot. */
     private const val SAME_SPOT = 30.0
+    private const val PRECISE_M = 30f
+    private const val PRECISE_MS = 60_000L
     val permissions = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
 
     /** The last fix, or null until the phone allows one and finds it. */
@@ -35,6 +37,14 @@ internal object Whereabouts {
     /** True once the phone has answered, with a fix or without. */
     var settled by mutableStateOf(false)
         private set
+
+    /** How sure and how recent the last fix was, for routing a car from the phone. */
+    private var accuracy: Float? = null
+    private var fixedAt = 0L
+
+    /** The phone's fix when it is fresh and within [PRECISE_M], or null: a car judges a route's start against it. */
+    fun precise(now: Long = System.currentTimeMillis()) =
+        point?.takeIf { now - fixedAt < PRECISE_MS && (accuracy ?: Float.MAX_VALUE) <= PRECISE_M }
 
     fun allowed(context: Context) =
         permissions.any { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
@@ -52,6 +62,8 @@ internal object Whereabouts {
             val fresh = if (stale && best != null) withTimeoutOrNull(WAIT_MS) { now(manager, best) } else null
             (fresh ?: last)?.let { fix ->
                 val next = Point.at(fix.latitude, fix.longitude)
+                accuracy = if (fix.hasAccuracy()) fix.accuracy else null
+                fixedAt = fix.time
                 if (point?.let { it.distance(next) < SAME_SPOT } != true) point = next
             }
         }

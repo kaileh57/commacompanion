@@ -2,12 +2,14 @@ plugins {
     id("com.android.application")
     kotlin("android")
     kotlin("plugin.compose")
+    kotlin("plugin.serialization")
 }
 
 // The Google Maps key stays out of the repository. It comes from the MAPS_API_KEY environment variable or,
 // on a Mac, the login Keychain item "comma-maps-api-key". Without one the app builds with its offline map.
-// Device tests always build without it, so they never spend against the key.
-val testing = gradle.startParameter.taskNames.any { it.contains("AndroidTest") }
+// Device tests always build without it, so they never spend against the key, and so does -Pkeyless, which the
+// published builds use: a key pasted into the app then drives search and routes.
+val testing = gradle.startParameter.taskNames.any { it.contains("AndroidTest") } || providers.gradleProperty("keyless").isPresent
 val keychain = if (!System.getProperty("os.name").startsWith("Mac")) providers.provider { "" } else providers.exec {
     commandLine("sh", "-c", "security find-generic-password -s comma-maps-api-key -w 2>/dev/null || true")
 }.standardOutput.asText.map { it.trim() }
@@ -43,7 +45,7 @@ android {
         }
     }
     androidResources { noCompress += listOf("glb", "filamat") }
-    packaging.resources.excludes += setOf("META-INF/LICENSE*", "META-INF/NOTICE*")
+    packaging.resources.excludes += setOf("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
     testOptions { animationsDisabled = true }
 }
 
@@ -64,6 +66,8 @@ dependencies {
     implementation("com.google.android.gms:play-services-maps:19.2.0")
     implementation("androidx.car.app:app:1.7.0")
     implementation("androidx.car.app:app-projected:1.7.0")
+    // X25519 and ChaCha20-Poly1305 for the comma's Bluetooth link, the same on every Android version and in JVM tests.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.80.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.10.01"))

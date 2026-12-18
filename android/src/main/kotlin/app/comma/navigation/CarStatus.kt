@@ -17,6 +17,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.scale
 import app.comma.R
 import app.comma.core.*
 import app.comma.ui.*
@@ -57,6 +58,14 @@ internal fun GarageStatus(car: CarLive, metric: Boolean, compact: Boolean) {
         if (car.onroad) {
             Label("·", style, colors.muted)
             Label(speed(car.mph, metric), style)
+        }
+        // The car reads the stalk parked too, so the driver can see the comma hears it.
+        car.blinker?.let { side ->
+            Label("·", style, colors.muted)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Box(if (side == Side.Right) Modifier.scale(-1f, 1f) else Modifier) { Glyph(R.drawable.ic_arrow_left, colors.active, Space.lg) }
+                Label(if (side == Side.Left) "Left signal" else "Right signal", style, colors.active)
+            }
         }
     }
 }
@@ -128,26 +137,52 @@ private fun LaneArrow(side: Side, color: Color) {
 
 /** Keep a stable touch target so a failed delivery never shifts the route or End button. */
 @Composable
-internal fun HandoffLine(handoff: Handoff, retry: () -> Unit) {
-    val control = if (handoff == Handoff.Failed) Modifier.press(action = retry) else Modifier
-    Crossfade(handoff, animationSpec = tween(FADE_MS), label = "Destination delivery",
-        modifier = Modifier.heightIn(min = Space.hit).then(control)) { state ->
+internal fun HandoffLine(handoff: Handoff, retry: () -> Unit, note: String? = null) {
+    val control = if (handoff == Handoff.Failed || handoff == Handoff.Away) Modifier.press(action = retry) else Modifier
+    Crossfade(handoff to note, animationSpec = tween(FADE_MS), label = "Destination delivery",
+        modifier = Modifier.heightIn(min = Space.hit).then(control)) { (state, words) ->
         val icon = when (state) {
             Handoff.Sending -> R.drawable.ic_send
             Handoff.OnCar -> R.drawable.ic_circle_check
             Handoff.Phone -> R.drawable.ic_smartphone
             Handoff.Failed -> R.drawable.ic_refresh_cw
+            Handoff.Away -> R.drawable.ic_bluetooth
+            Handoff.Unreadable -> R.drawable.ic_triangle_alert
         }
         val tint = when (state) {
             Handoff.Sending -> colors.text
             Handoff.OnCar -> colors.ink
             Handoff.Phone -> colors.muted
             Handoff.Failed -> colors.error
+            Handoff.Away, Handoff.Unreadable -> colors.warn
         }
         Row(Modifier.padding(top = Space.sm, end = Space.sm).semantics(mergeDescendants = true) {},
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
             Glyph(icon, tint, Space.lg, if (state == Handoff.Failed) "Retry" else null)
-            Label(state.label, Type.label, tint)
+            Label(words ?: state.label, Type.label, tint)
         }
     }
+}
+
+/** A skip or handback the car announced: shown under the maneuver for as long as the car's own notice lasts. */
+@Composable
+internal fun NoticeBanner(notice: Notice?) {
+    // The last notice stays drawn while it fades out.
+    var shown by remember { mutableStateOf(notice) }
+    if (notice != null) shown = notice
+    AnimatedVisibility(notice != null, enter = fadeIn(tween(FADE_MS)) + expandVertically(),
+        exit = fadeOut(tween(FADE_MS)) + shrinkVertically()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Space.gutter)) {
+            Rule()
+            Label(shown?.text.orEmpty(), Modifier.heightIn(min = Space.hit).wrapContentHeight(), Type.action,
+                shown?.tone?.color ?: colors.warn)
+        }
+    }
+}
+
+/** An ask in the warning tone, a confirmation in the drive tone, a passed moment muted. */
+internal val NoticeTone.color @Composable get() = when (this) {
+    NoticeTone.Ask -> colors.warn
+    NoticeTone.Done -> colors.active
+    NoticeTone.Missed -> colors.muted
 }

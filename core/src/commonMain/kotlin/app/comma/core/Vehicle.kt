@@ -70,6 +70,8 @@ data class VehicleState(
     val snapshotAt: Long? = null,
     val seen: Long? = null,
     val files: Files = Files(),
+    /** A real comma paired over sunnypilot's Bluetooth link. Everything else in the garage is a demo. */
+    val ble: Boolean = false,
 ) {
     val body get() = bodyFor(params.platform)
     val branch get() = if (params.chestnut) "dev-chestnut" else "release"

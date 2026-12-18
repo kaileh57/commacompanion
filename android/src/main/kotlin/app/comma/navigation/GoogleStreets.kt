@@ -137,7 +137,7 @@ internal fun googleStreets(modifier: Modifier): Streets? {
         map?.setOnMapLoadedCallback { loaded = true }
         // Without the Maps SDK enabled for the key, or without a network, the map never draws.
         kotlinx.coroutines.delay(LOAD_MS)
-        if (!loaded) Maps.live = false
+        if (!loaded) Maps.tiles = false
         // A trip already on a real route stays here; its line is still worth showing on empty streets.
         loaded = true
     }

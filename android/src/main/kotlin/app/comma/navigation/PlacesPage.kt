@@ -61,7 +61,9 @@ fun PlacesPage(state: CompanionState, app: CompanionApp, nav: Router) {
                 Toggle(R.drawable.ic_volume_2, "Voice guidance", state.voice, "System audio") { enabled ->
                     app.edit { it.copy(voice = enabled) }
                 }
-                Item(R.drawable.ic_map, "Map", if (Maps.live) "Google Maps" else "Offline city")
+                Item(R.drawable.ic_map, "Map", if (Maps.tiles) "Google Maps" else "Offline city")
+                MapsKeyRow()
+                if (state.current.ble) RoutingServer(state, app)
             }
         }
     }

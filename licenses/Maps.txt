@@ -1,0 +1,7 @@
+OpenStreetMap
+
+With a paired comma, places and routes come from OpenStreetMap data. © OpenStreetMap contributors. The data is available under the Open Database License (https://www.openstreetmap.org/copyright).
+
+Place search uses Photon by komoot (https://photon.komoot.io). Routes use Valhalla on the FOSSGIS server (https://valhalla1.openstreetmap.de). Report a map problem at https://www.openstreetmap.org/fixthemap.
+
+Both services receive the search text and the car's or phone's position.

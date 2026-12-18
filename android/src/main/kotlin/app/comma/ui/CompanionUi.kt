@@ -26,6 +26,8 @@ import app.comma.navigation.Whereabouts
 import app.comma.navigation.Maps
 import app.comma.navigation.anchor
 import kotlinx.coroutines.flow.collectLatest
+import app.comma.navigation.carOrigin
+
 
 @Stable
 class Router {
@@ -72,12 +74,17 @@ fun CompanionUi(app: CompanionApp, state: CompanionState, shared: Place?, consum
     val target = picker.setup.choice
     RequestLocation(picker)
     // The route starts where the phone is; a phone that will not say leaves the car in the demo city.
-    val located = Whereabouts.settled || !Maps.live
-    val origin = Whereabouts.point ?: Maps.parked
+    // A paired comma routes from where the car itself is, read once each time the picker opens.
+    val osm = state.current.ble
+    val carAt = carOrigin(picker.open, osm)
+    val located = if (osm) carAt != null else Whereabouts.settled || !Maps.live
+    val origin = carAt ?: Whereabouts.point ?: Maps.parked
     val lookup = if (target == null) Lookup.Idle
-        else realRoute(target, picker.open && located && !state.driving, origin)
+        else realRoute(target, picker.open && located && !state.driving, origin, osm)
     val preview = remember(target, lookup, origin) {
-        target?.let { RoutePlan.of(it, (lookup as? Lookup.Found)?.route) } ?: RoutePlan.idle(origin)
+        // A paired comma never previews the demo route: without a real one there is no route to show.
+        val route = (lookup as? Lookup.Found)?.route
+        target?.takeIf { route != null || !osm }?.let { RoutePlan.of(it, route) } ?: RoutePlan.idle(origin)
     }
     // Until the phone has said where it is, the route on show is not the one that will be driven.
     SideEffect { picker.searching = lookup == Lookup.Searching || target != null && picker.open && !located }
@@ -88,13 +95,16 @@ fun CompanionUi(app: CompanionApp, state: CompanionState, shared: Place?, consum
     fun start(setup: DriveSetup) {
         val place = setup.choice
         if (place == null || !setup.ready(state) || picker.searching) return
+        val route = (lookup as? Lookup.Found)?.route
+        // A paired comma takes only the OSM route on show; without one there is nothing to send it.
+        if (osm && route?.osrm == null) return app.message("No route for the car")
         focus.clearFocus()
         nav.panel = null
         nav.page = Page.Home
         picker.requesting = true
         val now = System.currentTimeMillis()
-        val route = (lookup as? Lookup.Found)?.route
-        app.edit { it.start(place, now, route) }
+        // The car's reroutes go to where this route ends, never to a fresh guess at the name.
+        app.edit { it.start(if (osm) place.endingAt(route) else place, now, route, if (osm) TurnPilot.newId(now) else null) }
     }
     /** A place picked outside the picker goes through it, so its real route is seen before the drive starts. */
     fun route(place: Place) {
@@ -103,7 +113,7 @@ fun CompanionUi(app: CompanionApp, state: CompanionState, shared: Place?, consum
         picker.show()
         picker.setup = picker.setup.choose(place)
     }
-    fun end() { app.edit { it.finish(System.currentTimeMillis()) } }
+    fun end() = app.endTrip()
 
     RequestDriveNotifications(picker, trip != null && flight.value == 1f)
     LaunchedEffect(shared) {

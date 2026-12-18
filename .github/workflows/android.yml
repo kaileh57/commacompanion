@@ -1,0 +1,81 @@
+# Tests and builds the Android app on every push to main, then replaces the "latest" release's APK.
+# The build carries no Google Maps key: the driver pastes their own under Location & Nav.
+name: Android
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The TurnPilot commit whose status documents the golden tests read.
+  TURNPILOT_SHA: d9359c5ee95dec3309b9229b53ee968014e6942d
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: TurnPilot status documents
+        run: |
+          mkdir -p ../turnpilot && cd ../turnpilot
+          git init -q
+          git remote add origin https://github.com/kaileh57/turnpilot
+          git sparse-checkout set openpilot/turnpilot/nav/tests/fixtures
+          git fetch -q --depth 1 --filter=blob:none origin "$TURNPILOT_SHA"
+          git checkout -q FETCH_HEAD
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Every build signs with the same key, so a new APK installs over the last one and keeps the comma's pairing.
+      - name: Signing key
+        env:
+          DEBUG_KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
+        run: |
+          if [ -z "$DEBUG_KEYSTORE" ]; then
+            echo "::warning::No DEBUG_KEYSTORE secret: this APK is signed with a new key and will not install over an earlier one."
+            exit 0
+          fi
+          mkdir -p ~/.android
+          echo "$DEBUG_KEYSTORE" | base64 -d > ~/.android/debug.keystore
+          echo "SIGNED=1" >> "$GITHUB_ENV"
+
+      - name: Test and build
+        env:
+          TURNPILOT_FIXTURES: 1
+        run: >
+          ./gradlew -Pkeyless
+          :core:jvmTest :android:testDebugUnitTest :android:designCheck :android:lintDebug :android:assembleDebug
+
+      - name: No Maps key in the APK
+        run: |
+          if unzip -p android/build/outputs/apk/debug/android-debug.apk | grep -a -q -E 'AIza[0-9A-Za-z_-]{35}'; then
+            echo "::error::The APK holds a Google API key."
+            exit 1
+          fi
+
+      # Only a build signed with the lasting key is published.
+      - name: Publish
+        if: env.SIGNED == '1' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/build/outputs/apk/debug/android-debug.apk commacompanion.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest commacompanion.apk --target "$GITHUB_SHA" --title "Latest build" \
+            --notes "Built from $GITHUB_SHA. Install over the last build; your comma's pairing is kept."

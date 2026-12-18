@@ -138,16 +138,52 @@ class RoutePlan private constructor(
     fun at(time: Long): Guidance {
         val t = time.coerceIn(0, durationMs)
         val covered = covered(t)
-        val i = leg(covered)
-        val remaining = steps.last() - covered
+        val mph = if (covered >= steps.last()) 0 else (rate(leg(covered)) * MPH).roundToInt()
+        return along(covered, (t / 1000).toInt(), ceil((durationMs - t) / 1000.0).toInt(), mph)
+    }
+
+    /** Guidance for a car [covered] meters along the line, as a real car reports it rather than the clock. */
+    fun along(covered: Double, elapsed: Int, secondsLeft: Int, mph: Int): Guidance {
+        val c = covered.coerceIn(0.0, steps.last())
+        val i = leg(c)
         val k = cues.indexOfFirst { it.at > i }
         val cue = cues[k]
-        return Guidance(
-            point(covered, i), heading(covered), cue.turn, cue.road, ceil(steps[cue.at] - covered).toInt(),
-            ceil(remaining).toInt(), (t / 1000).toInt(), i, if (remaining == 0.0) 0 else (rate(i) * MPH).roundToInt(),
-            ceil((durationMs - t) / 1000.0).toInt(), covered.roundToInt(), k, streets[i], cue.spoken,
-            view(covered)
-        )
+        return Guidance(point(c, i), heading(c), cue.turn, cue.road, ceil(steps[cue.at] - c).toInt(),
+            ceil(steps.last() - c).toInt(), elapsed, i, mph, secondsLeft, c.roundToInt(), k, streets[i], cue.spoken, view(c))
+    }
+
+    /** Seconds the route's own timing leaves after [covered] meters. */
+    fun secondsAfter(covered: Double): Int {
+        val c = covered.coerceIn(0.0, steps.last())
+        val times = times ?: return ceil((steps.last() - c) / speed).toInt()
+        val i = leg(c)
+        return ceil(times.last() - times[i] - (c - steps[i]) / rate(i)).toInt().coerceAtLeast(0)
+    }
+
+    /**
+     * How far along the line [p] lies: the nearest point on it within [window] meters of [hint] along the route,
+     * so a road that passes near itself never pulls the car back or ahead. Without a hint, the whole line.
+     */
+    fun project(p: Point, hint: Double? = null, window: Double = PROJECT_WINDOW): Double {
+        fun nearest(bounded: Boolean): Pair<Double, Double>? {
+            var best: Pair<Double, Double>? = null
+            for (i in lengths.indices) {
+                if (bounded && hint != null && (steps[i + 1] < hint - window || steps[i] > hint + window)) continue
+                val a = points[i]
+                val b = points[i + 1]
+                // True meters east, so the foot of the perpendicular is right far from the demo city too.
+                val k = Point.stretch(a.y)
+                val dx = (b.x - a.x) * k
+                val dy = b.y - a.y
+                val span = dx * dx + dy * dy
+                val u = if (span == 0.0) 0.0 else (((p.x - a.x) * k * dx + (p.y - a.y) * dy) / span).coerceIn(0.0, 1.0)
+                val dxRaw = b.x - a.x
+                val off = Point(a.x + u * dxRaw, a.y + u * dy).distance(p)
+                if (best == null || off < best.first) best = off to steps[i] + u * lengths[i]
+            }
+            return best
+        }
+        return (nearest(true) ?: nearest(false))?.second ?: 0.0
     }
 
     /** Every turn still ahead of the car, nearest first, ending with the arrival. */
@@ -173,6 +209,8 @@ class RoutePlan private constructor(
         private const val VIEW_MIN = 60.0
         private const val VIEW_MAX = 250.0
         const val VIEW_LEAD = 15.0
+        /** How far along the route a car can move between two readings of where it is. */
+        private const val PROJECT_WINDOW = 400.0
 
         /** The simulated route for a place, unless a map service supplied the real one. */
         fun of(place: Place, route: Route?): RoutePlan {
@@ -182,7 +220,7 @@ class RoutePlan private constructor(
             val timed = mutableListOf<Pair<Int, Int>>()
             route.steps.forEach { step ->
                 if (points.size > 1) cues.add(Cue(points.lastIndex, step.turn, step.road, step.spoken))
-                decodeLine(step.line).forEach { if (points.isEmpty() || points.last().distance(it) > MIN_GAP) points.add(it) }
+                decodeLine(step.line, step.precision).forEach { if (points.isEmpty() || points.last().distance(it) > MIN_GAP) points.add(it) }
                 timed.add(points.lastIndex to step.seconds)
             }
             if (points.size < 2) return forPlace(place)

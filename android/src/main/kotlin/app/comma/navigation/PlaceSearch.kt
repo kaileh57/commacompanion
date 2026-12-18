@@ -31,15 +31,17 @@ internal fun placeSearch(state: CompanionState, query: String, session: String, 
         state.suggestions(query, limit = if (away) rows + destinations.size else rows)
             .filter { !away || it.place !in destinations && it.source != Source.Custom }.take(rows)
     }
-    val live = Maps.live
-    val found by produceState(emptyList<Place>(), query, paused, live, here) {
+    // A paired comma drives only OSM routes, so its places come from OSM too.
+    val osm = state.current.ble
+    val live = Maps.live || osm
+    val found by produceState(emptyList<Place>(), query, paused, live, here, osm) {
         val text = tidy(query)
         if (!live || paused || text.length < MIN_SEARCH) {
             value = emptyList()
             return@produceState
         }
         kotlinx.coroutines.delay(TYPING_MS)
-        value = Maps.suggest(text, session, here ?: Maps.parked)
+        value = if (osm) Osm.suggest(text, here) else Maps.suggest(text, session, here ?: Maps.parked)
     }
     return remember(local, found, rows) { local.with(found, rows).distinctBy { it.place.key } }
 }

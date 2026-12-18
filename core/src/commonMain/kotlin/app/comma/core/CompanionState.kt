@@ -24,6 +24,8 @@ data class CompanionState(
     val favorites: List<Place> = listOf(destinations[0], destinations[1]),
     val drives: List<Drive> = emptyList(),
     val active: Trip? = null,
+    /** The Valhalla route address a paired comma's routes come from; null for FOSSGIS's public server. */
+    val routing: String? = null,
 ) {
     val current get() = fleet.first { it.id == selected }
     val driving get() = active != null
@@ -50,16 +52,29 @@ data class CompanionState(
         favorites = if (place in favorites) favorites - place else (favorites + place).takeLast(20)
     )
 
-    fun start(place: Place, now: Long, route: Route? = null): CompanionState {
+    fun start(place: Place, now: Long, route: Route? = null, carRoute: String? = null): CompanionState {
         if (driving || current.job != null) return this
-        return copy(active = Trip(selected, place, now, route, pace.coerceIn(PACES.first(), PACES.last())), recent = (listOf(place) + recent).distinct().take(8))
+        // A paired comma drives only a route it was sent; nothing starts it on the demo clock.
+        if (current.ble && carRoute == null) return this
+        val trip = Trip(selected, place, now, route, if (carRoute != null) 1 else pace.coerceIn(PACES.first(), PACES.last()), carRoute)
+        return copy(active = trip, recent = (listOf(place) + recent).distinct().take(8))
     }
 
-    fun finish(now: Long): CompanionState {
+    /** The car asked for a new route and the phone sent [id]: the map follows the route the car now drives. */
+    fun reroute(id: String, route: Route, previous: String): CompanionState {
+        val trip = active ?: return this
+        if (trip.carRoute != previous) return this
+        return copy(active = trip.copy(route = route, carRoute = id))
+    }
+
+    /** Ends the drive. A real car says how far it went in [traveled]; a demo drive goes by the clock. */
+    fun finish(now: Long, traveled: Int? = null): CompanionState {
         val trip = active ?: return this
         val frame = trip.frame(now)
+        val seconds = if (trip.carRoute != null) ((now - trip.started) / 1000).toInt() else frame.elapsed
         val drive = Drive("${trip.vehicleId}-${trip.started}", trip.vehicleId, trip.destination.name,
-            trip.started, frame.traveled, frame.elapsed.coerceAtLeast(1), 88, origin = trip.plan.at(0).street, route = trip.route)
+            trip.started, traveled ?: frame.traveled, seconds.coerceAtLeast(1), 88, origin = trip.plan.at(0).street,
+            route = trip.route?.copy(osrm = null))
         return copy(active = null, drives = listOf(drive) + drives)
     }
 

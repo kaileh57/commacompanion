@@ -155,7 +155,9 @@ private fun Menu(v: VehicleState, open: (Panel) -> Unit, page: (Page) -> Unit, s
         ProgressStrip(v) { open(Panel.Firehose) }
     }
     Spacer(Modifier.height(space))
-    for (target in Page.entries.filter { it != Page.Home && it != Page.Review }) {
+    // A paired comma's Bluetooth link carries no recordings or car access, so those demo pages stay with demo cars.
+    val hidden = if (v.ble) setOf(Page.Home, Page.Review, Page.Access, Page.Drives) else setOf(Page.Home, Page.Review)
+    for (target in Page.entries.filter { it !in hidden }) {
         Rule()
         Item(target.icon, target.label, compact = dense) { page(target) }
     }

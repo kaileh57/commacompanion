@@ -17,6 +17,8 @@ import app.comma.CompanionApp
 import app.comma.R
 import app.comma.core.*
 import app.comma.ui.*
+import app.comma.link.CarLink
+import app.comma.link.CarRide
 
 private const val PUCK_MS = 150
 /** The heading icon in a floating window, against its size on the full screen. */
@@ -59,15 +61,17 @@ internal fun Navigation(app: CompanionApp, state: CompanionState, trip: Trip?, p
     // A floating window is paused but still read, so its turn banner keeps ticking.
     val pip = LocalPip.current
     val now = if (resumed || pip) nowMillis(300) else System.currentTimeMillis()
-    val g = plan.at(trip?.elapsed(now) ?: 0L)
+    val g = trip?.let { CarRide.frame(it, now) } ?: plan.at(0L)
     var overview by remember(trip) { mutableStateOf(false) }
-    val car = if (trip == null) DemoCar.parked(state.current) else DemoCar.riding(state.current, g)
+    // A trip on a paired comma shows the car's own readings; a demo trip acts them out.
+    val ride = trip?.takeIf { it.carRoute != null }?.let { carRide(it) }
+    val car = if (ride != null) ride.car else if (trip == null) DemoCar.parked(state.current) else DemoCar.riding(state.current, g)
     // The destination goes to the car while the flight plays; nothing waits for it.
     var sent by rememberSaveable(trip?.started) { mutableLongStateOf(trip?.started ?: 0L) }
     // When the route first asked for the lane it wants now; an unanswered request goes quiet.
-    val need = if (trip == null || g.arrived) null else DemoCar.need(g)
+    val need = if (ride != null || trip == null || g.arrived) null else DemoCar.need(g)
     val asked = remember(trip, g.step, need) { System.currentTimeMillis() }
-    val live = remember(trip, plan) { trip?.let { t -> { plan.at(t.elapsed(System.currentTimeMillis())) } } }
+    val live = remember(trip, plan) { trip?.let { t -> { CarRide.frame(t, System.currentTimeMillis()) } } }
     val awake = state.active != null && (reduced || progress >= NavDropInTransitionState.LANDING)
     LaunchedEffect(g.step, g.arrived, state.voice, awake, resumed) {
         if (awake && resumed && trip != null) app.voice.update(trip, g, state.voice)
@@ -96,7 +100,7 @@ internal fun Navigation(app: CompanionApp, state: CompanionState, trip: Trip?, p
             shape = mask
         }.background(colors.block)) {
             // A real route only ever goes on Google's streets, even when they cannot load.
-            val google = if (trip == null) Maps.live && mapped else plan.real
+            val google = if (trip == null) Maps.tiles && mapped else plan.real
             DriveMap(plan, g, google, panel, expanded, overview && !pip, trip != null, live, lean, trip?.pace ?: 1,
                 { raise }, raised)
         }
@@ -118,7 +122,7 @@ internal fun Navigation(app: CompanionApp, state: CompanionState, trip: Trip?, p
             }, arriving = state.driving)
         if (pip) {
             // Floating over another app there is nothing to touch: the map and the next turn are the whole view.
-            if (awake) PipManeuver(g, state.metric, Modifier.align(Alignment.TopCenter))
+            if (awake) PipManeuver(g, state.metric, Modifier.align(Alignment.TopCenter), ride?.notice?.takeIf { it.tone == NoticeTone.Ask })
             return@BoxWithConstraints
         }
         AnimatedVisibility(awake, Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter)
@@ -127,7 +131,8 @@ internal fun Navigation(app: CompanionApp, state: CompanionState, trip: Trip?, p
             exit = if (reduced) fadeOut() else slideOutVertically { -it } + fadeOut()) {
             Column(Modifier.background(colors.bg, RoundedCornerShape(Space.gutter))) {
                 Maneuver(g, state.metric, compact)
-                LaneBanner(lanePrompt(need, car, (now - asked) * trip.pace))
+                LaneBanner(if (ride != null) ride.lane else lanePrompt(need, car!!, (now - asked) * trip.pace))
+                NoticeBanner(ride?.notice)
             }
         }
         EndScrim(leaving && awake, keep)
@@ -139,8 +144,9 @@ internal fun Navigation(app: CompanionApp, state: CompanionState, trip: Trip?, p
                 if (!wide) AnimatedVisibility(!leaving, enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
                     MapControls(car, state.metric, overview) { overview = !overview }
                 }
-                TripBar(app, state, trip, g, handoff(state.current, now - sent),
-                    { sent = System.currentTimeMillis() }, leaving, keep, end) { lifted = it }
+                TripBar(app, state, trip, g, ride?.handoff ?: handoff(state.current, now - sent),
+                    if (ride != null) CarLink::retry else { { sent = System.currentTimeMillis() } },
+                    leaving, keep, end, ride?.note) { lifted = it }
             }
         }
         if (wide) AnimatedVisibility(awake && !leaving, Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
@@ -151,10 +157,10 @@ internal fun Navigation(app: CompanionApp, state: CompanionState, trip: Trip?, p
 }
 
 @Composable
-private fun MapControls(car: CarLive, metric: Boolean, overview: Boolean, toggle: () -> Unit) {
+private fun MapControls(car: CarLive?, metric: Boolean, overview: Boolean, toggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(Space.lg), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
-        RideStatus(car, metric, Modifier.weight(1f, fill = false))
+        if (car != null) RideStatus(car, metric, Modifier.weight(1f, fill = false)) else Spacer(Modifier.weight(1f))
         Spacer(Modifier.width(Space.sm))
         RoundButton(if (overview) R.drawable.ic_locate_fixed else R.drawable.ic_route,
             if (overview) "Recenter" else "Overview", active = overview, onClick = toggle)

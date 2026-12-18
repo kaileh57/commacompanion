@@ -1,5 +1,6 @@
 package app.comma.navigation
 
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -29,7 +30,7 @@ private const val FLING = 1300f
  */
 @Composable
 internal fun TripBar(app: CompanionApp, state: CompanionState, trip: Trip, g: Guidance, handoff: Handoff,
-                     retry: () -> Unit, leaving: Boolean, keep: () -> Unit, end: () -> Unit,
+                     retry: () -> Unit, leaving: Boolean, keep: () -> Unit, end: () -> Unit, note: String?,
                      lifted: (Int) -> Unit) {
     var open by rememberSaveable(trip.started) { mutableStateOf(false) }
     var pull by remember { mutableFloatStateOf(0f) }
@@ -53,7 +54,7 @@ internal fun TripBar(app: CompanionApp, state: CompanionState, trip: Trip, g: Gu
                 SizeTransform(clip = false) { _, _ -> tween(if (reduced) 0 else 180) })
         }, contentAlignment = Alignment.BottomCenter, label = "Trip bar") { confirm ->
             if (confirm) EndPrompt(keep, end)
-            else TripInformation(app, state, trip, g, handoff, retry, end, open && !g.arrived, lifted) {
+            else TripInformation(app, state, trip, g, handoff, note, retry, end, open && !g.arrived, lifted) {
                 open = !open && !g.arrived
             }
         }
@@ -62,7 +63,7 @@ internal fun TripBar(app: CompanionApp, state: CompanionState, trip: Trip, g: Gu
 
 @Composable
 private fun TripInformation(app: CompanionApp, state: CompanionState, trip: Trip, g: Guidance, handoff: Handoff,
-                            retry: () -> Unit, end: () -> Unit, open: Boolean, lifted: (Int) -> Unit,
+                            note: String?, retry: () -> Unit, end: () -> Unit, open: Boolean, lifted: (Int) -> Unit,
                             toggle: () -> Unit) {
     // The map keeps the car above the list for as long as the list is up.
     LaunchedEffect(open) { if (!open) lifted(0) }
@@ -79,9 +80,9 @@ private fun TripInformation(app: CompanionApp, state: CompanionState, trip: Trip
                 Label(if (g.arrived) trip.destination.name else duration(ceil(g.secondsLeft / 60.0).toInt() * 60),
                     Type.title, colors.ink)
                 Label(if (g.arrived) "Destination" else
-                    "${distance(g.remaining, state.metric)}  ·  ${date(trip.started + trip.plan.durationMs, "h:mm a")}",
+                    "${distance(g.remaining, state.metric)}  ·  ${date(arrival(trip, g), "h:mm a")}",
                     Type.detail, colors.muted)
-                if (!g.arrived) HandoffLine(handoff, retry)
+                if (!g.arrived) HandoffLine(handoff, retry, note)
             }
             RoundButton(if (state.voice) R.drawable.ic_volume_2 else R.drawable.ic_volume_x,
                 if (state.voice) "Mute" else "Unmute") { app.edit { it.copy(voice = !it.voice) } }
@@ -90,33 +91,47 @@ private fun TripInformation(app: CompanionApp, state: CompanionState, trip: Trip
         }
         AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Turns(remember(trip, g.step, g.nextMeters) { trip.plan.ahead(g) }, trip.destination.name, state.metric,
-                Modifier.onSizeChanged { if (open) lifted(it.height) })
+                trip.carRoute != null, Modifier.onSizeChanged { if (open) lifted(it.height) })
         }
     }
 }
 
+/** When the car gets there: a demo drive keeps its own clock, a real car the time it has left. */
+private fun arrival(trip: Trip, g: Guidance) =
+    if (trip.carRoute == null) trip.started + trip.plan.durationMs else System.currentTimeMillis() + g.secondsLeft * 1000L
+
 /** Every turn still ahead, nearest first, ending at the destination. */
 @Composable
-private fun Turns(steps: List<Step>, destination: String, metric: Boolean, modifier: Modifier) {
+private fun Turns(steps: List<Step>, destination: String, metric: Boolean, osm: Boolean, modifier: Modifier) {
+    val context = LocalContext.current
     LazyColumn(modifier.fillMaxWidth().heightIn(max = Space.row * 4).padding(top = Space.sm)) {
         itemsIndexed(steps) { i, step ->
             if (i > 0) Rule()
             Item(step.turn.icon, if (step.turn == Turn.Arrive) destination else step.road,
                 distance(step.meters, metric), compact = true)
         }
+        // A comma's route is OpenStreetMap data, credited under its turns with the place to correct it.
+        if (osm) item {
+            Rule()
+            Item(R.drawable.ic_external_link, Osm.ATTRIBUTION, "Fix the map", compact = true) {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(FIX_THE_MAP)))
+            }
+        }
     }
 }
 
 /** The next turn, sized for the floating window the drive becomes when the driver leaves the app. */
 @Composable
-internal fun PipManeuver(g: Guidance, metric: Boolean, modifier: Modifier) {
+internal fun PipManeuver(g: Guidance, metric: Boolean, modifier: Modifier, ask: Notice? = null) {
     Row(modifier.fillMaxWidth().padding(Space.sm).background(colors.bg, RoundedCornerShape(Space.md))
         .padding(horizontal = Space.md, vertical = Space.sm),
         horizontalArrangement = Arrangement.spacedBy(Space.sm), verticalAlignment = Alignment.CenterVertically) {
         Glyph(g.turn.icon, colors.active, Space.gutter)
         Column(Modifier.weight(1f)) {
             Label(if (g.arrived) "Arrived" else distance(g.nextMeters, metric), Type.action)
-            Label(g.road, Type.small, colors.muted)
+            // The car's signal ask takes the road's place: in a small window it is the one thing to do, so only the
+            // action shows, without the road it names.
+            Label(ask?.text?.substringBefore(':') ?: g.road, Type.small, if (ask != null) colors.warn else colors.muted)
         }
     }
 }

@@ -23,7 +23,8 @@ class VoiceGuidance(private val context: Context) {
     private var count = 0
 
     fun update(trip: Trip, g: Guidance, enabled: Boolean) {
-        if (!enabled) { stop(); previous = null; return }
+        // The car chimes and speaks its own prompts; the phone speaking too would say each one twice.
+        if (!enabled || trip.carRoute != null) { stop(); previous = null; return }
         val id = "${trip.started}:${g.step}:${g.arrived}"
         if (id == previous) return
         previous = id

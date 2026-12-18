@@ -1,6 +1,5 @@
 package app.comma.navigation
 
-import app.comma.BuildConfig
 import app.comma.core.*
 import java.net.HttpURLConnection
 import java.net.URL
@@ -28,11 +27,15 @@ internal object GoogleApi {
             call.readTimeout = READ_MS
             call.doOutput = true
             call.setRequestProperty("Content-Type", "application/json")
-            call.setRequestProperty("X-Goog-Api-Key", BuildConfig.MAPS_KEY)
+            call.setRequestProperty("X-Goog-Api-Key", MapsKey.value)
             call.setRequestProperty("X-Goog-FieldMask", fields)
             call.outputStream.use { it.write(body.toString().toByteArray()) }
-            if (call.responseCode == HttpURLConnection.HTTP_OK) JSONObject(call.inputStream.bufferedReader().readText())
-            else null
+            val code = call.responseCode
+            // Google answers a bad key with 400 API_KEY_INVALID, and a key without this API enabled with 403.
+            val refused = code == HttpURLConnection.HTTP_FORBIDDEN || code == HttpURLConnection.HTTP_BAD_REQUEST &&
+                call.errorStream?.bufferedReader()?.readText().orEmpty().contains("API_KEY")
+            if (code == HttpURLConnection.HTTP_OK || refused) Maps.refused = refused
+            if (code == HttpURLConnection.HTTP_OK) JSONObject(call.inputStream.bufferedReader().readText()) else null
         } finally {
             call.disconnect()
         }

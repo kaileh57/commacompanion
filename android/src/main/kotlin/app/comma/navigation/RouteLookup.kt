@@ -6,6 +6,7 @@ import androidx.compose.runtime.produceState
 import app.comma.core.Place
 import app.comma.core.Point
 import app.comma.core.Route
+import app.comma.core.TurnPilot
 
 /** Where the search for a real route to the previewed place stands. */
 internal sealed interface Lookup {
@@ -18,17 +19,20 @@ internal sealed interface Lookup {
 }
 
 @Composable
-internal fun realRoute(place: Place, wanted: Boolean, origin: Point): Lookup {
-    val live = Maps.live
-    val ready = if (wanted && live) Maps.known(place, origin) else null
-    val lookup by produceState(ready?.let(Lookup::Found) ?: Lookup.Idle, place, wanted, live, origin) {
+internal fun realRoute(place: Place, wanted: Boolean, origin: Point, osm: Boolean = false): Lookup {
+    val live = Maps.live || osm
+    val ready = if (!wanted || !live) null else if (osm) Osm.known(place, origin, carHeading()) else Maps.known(place, origin)
+    val lookup by produceState(ready?.let(Lookup::Found) ?: Lookup.Idle, place, wanted, live, origin, osm) {
         value = when {
             !live -> Lookup.Offline
             !wanted -> Lookup.Idle
             ready != null -> Lookup.Found(ready)
             else -> {
                 value = Lookup.Searching
-                Maps.route(place, origin)?.let(Lookup::Found) ?: Lookup.Offline
+                // A moving car's heading keeps the route from starting the wrong way up a road.
+                val found = if (osm) Osm.route(place, TurnPilot.Origin(origin.lat, origin.lon, carHeading()))?.route
+                    else Maps.route(place, origin)
+                found?.let(Lookup::Found) ?: Lookup.Offline
             }
         }
     }

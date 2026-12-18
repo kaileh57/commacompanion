@@ -5,7 +5,9 @@ import kotlin.math.*
 
 @Serializable
 /** [id] is the map service's own name for a real place. Built-in and typed destinations have none. */
-data class Place(val name: String, val detail: String, val variant: Int = 0, val id: String? = null)
+data class Place(val name: String, val detail: String, val variant: Int = 0, val id: String? = null,
+                 /** Where it is, when a map service said. The car needs it; the demo city does not. */
+                 val lat: Double? = null, val lon: Double? = null)
 
 val destinations = listOf(
     Place("Ferry Building", "Embarcadero", 0),
@@ -20,7 +22,9 @@ val destinations = listOf(
 
 @Serializable
 data class Trip(val vehicleId: String, val destination: Place, val started: Long, val route: Route? = null,
-                val pace: Int = 1) {
+                val pace: Int = 1,
+                /** The id of the route document on a paired comma. Null for a demo drive, which the clock moves. */
+                val carRoute: String? = null) {
     val plan by lazy { RoutePlan.of(destination, route) }
     /** Time along the route. A demo drive may run ahead of the clock, so its whole length can be seen quickly. */
     fun elapsed(now: Long) = ((now - started) * pace).coerceIn(0, plan.durationMs)
@@ -90,4 +94,11 @@ object Timeline {
     }
     fun markers(drive: Drive) = drive.bookmarks + intervals.filter { it.state == Engagement.Disengaged }
         .map { (it.start * CLIP_MS).toInt() }
+}
+
+/** This place, pinned to where [route] ends when it has no coordinates of its own. */
+fun Place.endingAt(route: Route?): Place {
+    if (lat != null && lon != null) return this
+    val end = route?.steps?.lastOrNull()?.let { decodeLine(it.line, it.precision).lastOrNull() } ?: return this
+    return copy(lat = end.lat, lon = end.lon)
 }

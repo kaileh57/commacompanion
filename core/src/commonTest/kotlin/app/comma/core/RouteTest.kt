@@ -1,6 +1,7 @@
 package app.comma.core
 
 import kotlin.math.abs
+import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class RouteTest {
@@ -20,6 +21,13 @@ class RouteTest {
         assertEquals(3, points.size)
         assertTrue(abs(points[0].lat - 38.5) < 1e-6 && abs(points[0].lon + 120.2) < 1e-6)
         assertTrue(abs(points[2].lat - 43.252) < 1e-6 && abs(points[2].lon + 126.453) < 1e-6)
+    }
+
+    @Test fun encodesTheReferenceLine() {
+        assertEquals(sample, encodeLine(listOf(38.5 to -120.2, 40.7 to -120.95, 43.252 to -126.453)))
+        val six = encodeLine(listOf(33.019782 to -96.708956, 33.019861 to -96.708978), 6)
+        val back = decodeLine(six, 6)
+        assertTrue(abs(back[1].lat - 33.019861) < 1e-7 && abs(back[1].lon + 96.708978) < 1e-7)
     }
 
     @Test fun realRouteGuidesByManeuverNotByVertex() {
@@ -137,5 +145,29 @@ class RouteTest {
             assertEquals(plan.heading(1.0), plan.view(1.0), 1e-6)
             assertEquals(plan.at(0).bearing, plan.at(0).view, 1e-6)
         }
+    }
+
+    /** A step along a 2 km straight line north, with an intersection every 100 m. */
+    private fun step(line: String): JsonObject = buildJsonObject {
+        put("geometry", line)
+        putJsonArray("intersections") {
+            for (i in 0..20) addJsonObject { putJsonArray("location") { add(-96.7); add(33.0 + i * 0.0009) } }
+        }
+    }
+
+    private fun kept(line: String) = (TurnPilot.prune(JsonArray(listOf(step(line))))[0].jsonObject["intersections"] as JsonArray).size
+
+    @Test
+    fun pruningKeepsTheFirstCrossingAndThoseNearTheTurn() {
+        val good = encodeLine((0..20).map { 33.0 + it * 0.0009 to -96.7 }, 6)
+        assertEquals(2, kept(good))
+    }
+
+    @Test
+    fun aStepWhoseLineDoesNotReadStaysWhole() {
+        val good = encodeLine(listOf(33.0 to -96.7, 33.018 to -96.7), 6)
+        assertEquals(21, kept(good.dropLast(1)), "a cut-off last value")
+        assertEquals(21, kept(good + " "), "a character outside the format")
+        assertEquals(21, kept(encodeLine(listOf(95.0 to -96.7, 33.018 to -96.7), 6)), "a latitude off the globe")
     }
 }

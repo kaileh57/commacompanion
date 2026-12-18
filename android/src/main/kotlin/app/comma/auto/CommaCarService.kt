@@ -13,6 +13,7 @@ import app.comma.core.*
 import app.comma.navigation.placeFrom
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import app.comma.link.CarRide
 
 class CommaCarService : CarAppService() {
     override fun createHostValidator() = HostValidator.Builder(this)
@@ -74,7 +75,7 @@ internal class DriveScreen(context: CarContext, private val app: CompanionApp) :
                         }
                         do {
                             val active = snapshot.active
-                            val frame = active?.frame(System.currentTimeMillis())
+                            val frame = active?.let { CarRide.frame(it, System.currentTimeMillis()) }
                             instruction = if (active != null && frame != null) {
                                 app.voice.update(active, frame, snapshot.voice)
                                 CarInstruction(active, frame, snapshot.metric).also { navigation.updateTrip(it.trip) }
@@ -92,7 +93,7 @@ internal class DriveScreen(context: CarContext, private val app: CompanionApp) :
         }
     }
 
-    private fun finishTrip() = app.edit { it.finish(System.currentTimeMillis()) }
+    private fun finishTrip() = app.endTrip()
 
     override fun onGetTemplate(): Template {
         val snapshot = state ?: return MessageTemplate.Builder("Loading garage").setLoading(true).build()

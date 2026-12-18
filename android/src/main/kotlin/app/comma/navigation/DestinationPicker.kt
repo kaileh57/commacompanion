@@ -1,5 +1,6 @@
 package app.comma.navigation
 
+import androidx.compose.foundation.background
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -117,11 +118,17 @@ internal fun PickerContent(state: CompanionState, picker: DrivePicker, plan: Rou
                 if (picker.open && !state.driving && it.size.height > 0) {
                     picker.bounds = Rect(it.positionInRoot(), it.size.toSize())
                 }
-            }.semantics { contentDescription = if (plan.idle) "Map" else "Preview route to ${plan.place.name}" })
+            }.semantics { contentDescription = if (plan.idle) "Map" else "Preview route to ${plan.place.name}" }) {
+                // A route for the comma comes from OpenStreetMap data, credited where it is drawn.
+                if (state.current.ble && !plan.idle) Label(Osm.ATTRIBUTION,
+                    Modifier.align(Alignment.BottomEnd).padding(Space.sm)
+                        .background(colors.bg, RoundedCornerShape(Space.xs)).padding(horizontal = Space.xs),
+                    Type.small, colors.muted)
+            }
             Box(Modifier.height(summary), contentAlignment = Alignment.Center) {
                 val details = when {
-                    plan.idle -> ""
-                    picker.searching -> "Routing"
+                    picker.searching -> if (state.current.ble && carOrigin() == null) "Waiting for the car’s position" else "Routing"
+                    plan.idle -> if (state.current.ble) Osm.failure ?: Osm.ATTRIBUTION else ""
                     else -> {
                         val minutes = (plan.durationMs + 59_999) / 60_000
                         val arrival = date(plan.arrival(nowMillis(15_000)), "h:mm a")

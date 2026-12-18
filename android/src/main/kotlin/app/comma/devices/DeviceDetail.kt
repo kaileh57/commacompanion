@@ -21,7 +21,7 @@ fun DeviceDetail(panel: Panel, state: CompanionState, app: CompanionApp, nav: Ro
     }
     when (panel) {
         Panel.Signal -> SignalDetail(state, nav)
-        Panel.Connection -> {
+        Panel.Connection -> if (v.ble) CommaConnection(close) else {
             SheetTitle("Connection", "Simulated · ${v.name}")
             ConnectionState.entries.forEach { link ->
                 Item(link.icon, link.label, when (link) {
@@ -59,7 +59,7 @@ fun DeviceDetail(panel: Panel, state: CompanionState, app: CompanionApp, nav: Ro
         }
         Panel.Firehose -> Firehose(v, app)
         Panel.Ssh -> SshPanel(v, app, close)
-        Panel.Pair -> PairPanel(state, app, close)
+        Panel.Pair -> PairComma(state, close)
         Panel.Model -> {
             SheetTitle(if (v.params.chestnut) "Tiny Chestnut" else "Driving model",
                 if (ready) v.branch else if (!v.online) "Offline" else "Device busy")
@@ -115,27 +115,6 @@ private fun SshPanel(v: VehicleState, app: CompanionApp, close: () -> Unit) {
         Item(R.drawable.ic_trash_2, "Remove keys", tint = colors.error) {
             app.vehicle { it.copy(sshUser = "") }
             close()
-        }
-    }
-}
-
-@Composable
-private fun PairPanel(state: CompanionState, app: CompanionApp, close: () -> Unit) {
-    var qr by rememberSaveable { mutableStateOf(false) }
-    val available = Garage.discoveries.filterNot { candidate -> state.fleet.any { it.id == candidate.id } }
-    SheetTitle("Pair comma", "Simulated · " + if (qr) "QR codes" else "Nearby devices")
-    if (available.isEmpty()) {
-        Item(R.drawable.ic_circle_check, "All paired", "${state.fleet.size} devices")
-    } else {
-        Item(if (qr) R.drawable.ic_bluetooth else R.drawable.ic_qr_code,
-            if (qr) "Use Bluetooth" else "Use QR") { qr = !qr }
-        Rule()
-        available.forEach { device ->
-            Item(if (qr) R.drawable.ic_scan_line else R.drawable.ic_bluetooth,
-                device.name, if (qr) device.id else device.serial) {
-                app.edit { it.pair(device) }
-                close()
-            }
         }
     }
 }

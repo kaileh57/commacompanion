@@ -55,6 +55,7 @@ fun SignalDetail(state: CompanionState, nav: Router) {
 fun DevicePage(state: CompanionState, app: CompanionApp, nav: Router) {
     val v = state.current
     val ready = v.online && v.job == null
+    if (v.ble) return CommaPage(v, nav)
     ScrollPage {
         Item(v.connection.icon, v.name, "comma four · ${v.connection.summary}") { nav.open(Panel.Connection) }
         Rule()

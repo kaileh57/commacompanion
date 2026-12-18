@@ -1,5 +1,6 @@
 package app.comma.ui
 
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -122,10 +123,11 @@ fun SheetTitle(title: String, detail: String? = null) {
 
 @Composable
 fun Entry(value: String, label: String, icon: Int = R.drawable.ic_search, sheet: Boolean = false,
-          change: (String) -> Unit) {
+          keyboard: KeyboardOptions = KeyboardOptions.Default, hidden: Boolean = false, change: (String) -> Unit) {
     val bg = if (sheet) colors.pressed else colors.raised
     TextField(value, { change(it.take(80)) }, Modifier.fillMaxWidth().clip(RoundedCornerShape(Space.lg)),
-        singleLine = true, textStyle = Type.body, placeholder = { Label(label, Type.detail, colors.muted) },
+        singleLine = true, keyboardOptions = keyboard, textStyle = Type.body, placeholder = { Label(label, Type.detail, colors.muted) },
+        visualTransformation = if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
         leadingIcon = { Glyph(icon, colors.muted, Space.gutter - Space.xs) },
         trailingIcon = if (value.isNotEmpty()) { { RoundButton(R.drawable.ic_x, "Clear", filled = false) { change("") } } }
                        else null,

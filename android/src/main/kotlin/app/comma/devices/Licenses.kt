@@ -18,7 +18,7 @@ import app.comma.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class Notice { Vehicles, Lucide }
+private enum class Notice { Vehicles, Lucide, Maps, Crypto }
 
 @Composable
 internal fun LicensesRow(open: () -> Unit) {

@@ -9,6 +9,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.InputStream
 import java.io.OutputStream
+import app.comma.link.CarLink
+import app.comma.link.CarRide
 
 private fun initial() = CompanionState(drives = seedDrives(System.currentTimeMillis()))
 
@@ -41,6 +43,7 @@ class CompanionApp : Application() {
     override fun onCreate() {
         super.onCreate()
         app.comma.navigation.Maps.attach(this)
+        CarLink.attach(this)
         // Commit the initial timestamps once and resume any pending mock work after a cold start.
         edit { if (it.createdAt == 0L) it.copy(createdAt = System.currentTimeMillis()) else it }
         scope.launch(Dispatchers.Default) {
@@ -48,6 +51,7 @@ class CompanionApp : Application() {
             // Warming the cache is optional; a body that fails to parse must not take the process down.
             runCatching { app.comma.stage.VehicleMesh.load(assets, vehicle.body) }
         }
+        scope.launch { garage.filterNotNull().map { it.routing }.distinctUntilChanged().collect { app.comma.navigation.Osm.server = it } }
         scope.launch {
             garage.filterNotNull().map { it.active != null }.distinctUntilChanged().collect { driving ->
                 if (driving) DriveService.start(this@CompanionApp)
@@ -78,5 +82,13 @@ class CompanionApp : Application() {
         }
     }
     fun vehicle(change: (VehicleState) -> VehicleState) = edit { it.vehicle(change) }
+
+    /** Ends the drive here and, on a paired comma, cancels its route there. */
+    fun endTrip() {
+        val trip = garage.value?.active ?: return
+        CarLink.end(trip)
+        val traveled = CarRide.traveled(trip)
+        edit { it.finish(System.currentTimeMillis(), traveled) }
+    }
     fun message(text: String) { messages.tryEmit(text) }
 }
