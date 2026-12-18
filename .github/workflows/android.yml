@@ -46,6 +46,9 @@ jobs:
             body=$(curl -s -X POST "$url" -H 'Content-Type: application/json' -H "X-Goog-Api-Key: $MAPS_TILES_KEY" \
               -H 'X-Goog-FieldMask: *' "${app[@]}" -d '{}' || true)
             reason=$(echo "$body" | grep -oE '"reason": *"[A-Z_]+"' | head -1 | grep -oE '[A-Z_]{2,}' || true)
+            # Google's own words, numbers masked, so a refusal can be read in the log.
+            echo "$url: $(echo "$body" | tr -d '\n' | grep -oE '"(message|status|reason|domain)": *"[^"]*"' |
+              sed -E 's/[0-9]{5,}/<n>/g' | tr '\n' ' ')"
             if [ "$reason" != API_KEY_SERVICE_BLOCKED ]; then
               echo "::error::$url did not refuse MAPS_TILES_KEY for its API restriction (${reason:-no refusal}). Allow the key only the Maps SDK for Android."
               exit 1
