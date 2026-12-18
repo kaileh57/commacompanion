@@ -37,7 +37,8 @@ jobs:
       # A key that Places, Routes or Geocoding accept would cost money in anyone's hands, so CI stops before Gradle
       # runs: neither the build nor its cache ever holds such a key. A refused request is never billed. Each one
       # carries this app's package and lasting certificate, so a key restricted only to this app does not pass for a
-      # map-only one, and each must be refused for the key's API restriction, not for an API the project lacks.
+      # map-only one. A refusal catches a key those APIs accept, but it cannot prove the key's API restriction: that
+      # is checked in the Cloud console.
       - name: Map key reaches only the map
         env:
           MAPS_TILES_KEY: ${{ secrets.MAPS_TILES_KEY }}
@@ -51,8 +52,8 @@ jobs:
             # Google's own words, numbers masked, so a refusal can be read in the log.
             echo "$url: $(echo "$body" | tr -d '\n' | grep -oE '"(message|status|reason|domain)": *"[^"]*"' |
               sed -E 's/[0-9]{5,}/<n>/g' | tr '\n' ' ')"
-            # A key whose restriction leaves the API out is refused API_KEY_SERVICE_BLOCKED or ACCESS_DENIED; a project
-            # without the API (SERVICE_DISABLED), without billing or with another app's key gives another reason.
+            # Google refuses the map key with ACCESS_DENIED, its generic refusal, so a pass shows only that the call was
+            # refused. SERVICE_DISABLED, BILLING_DISABLED and another app's key give other reasons and fail.
             if [ "$reason" != API_KEY_SERVICE_BLOCKED ] && [ "$reason" != ACCESS_DENIED ]; then
               echo "::error::$url did not refuse MAPS_TILES_KEY for its API restriction (${reason:-no refusal}). Allow the key only the Maps SDK for Android."
               exit 1

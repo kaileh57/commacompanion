@@ -127,6 +127,7 @@ object CarLink {
     @Volatile private var sentAt = 0L
     /** Own answers whose routing server was out of reach, in a row: each waits longer, none counts as an answer. */
     private var ownFails = 0
+    private var ownKey: Pair<Long, Long>? = null
     private var answerTries = 0
     private var fetchFails = 0
     /** The phone stopped answering the car's request; the driver's Retry starts again. */
@@ -243,7 +244,7 @@ object CarLink {
             if (d is Delivery.Refused && d.cause in REBUILD) rebuild = true
             memory = memory.copy(refused = false, sentHere = false, answered = emptySet(), heldAt = 0,
                 forced = memory.forced || d is Delivery.Refused && d.cause == YIELD)
-            answerTries = 0; answerAfter = 0; fetchFails = 0; spent = false; trouble.value = null
+            answerTries = 0; answerAfter = 0; fetchFails = 0; ownFails = 0; spent = false; trouble.value = null
             delivery.value = null
             kick.trySend(Unit); wake.trySend(Unit)
         }
@@ -483,7 +484,7 @@ object CarLink {
             ?.let { it.copy(sent = it.sent + id, sentHere = false) } ?: RouteDuty.Memory(sent = setOf(id))
         answers = held.getString("answers", null)?.takeIf { mine }
             ?.let { runCatching { json.decodeFromString(answersSerializer, it) }.getOrNull() } ?: emptyMap()
-        awaiting = null; answerTries = 0; answerAfter = 0; fetchFails = 0; spent = false; rebuild = false
+        awaiting = null; answerTries = 0; answerAfter = 0; fetchFails = 0; spent = false; rebuild = false; ownFails = 0
         trouble.value = null
     }
 
@@ -622,6 +623,11 @@ object CarLink {
         val ask = CarDuty.destination(now, destinationAnswered, at)
             ?: CarDuty.reroute(now, adopted.keys, destinationAnswered, at) ?: return
         val to = ask.destination?.let { TurnPilot.Destination(it.lat, it.lon, it.name) } ?: adopted[now?.held] ?: return
+        // A new request starts clean: an outage while answering the last one does not hold it back.
+        if (ask.key != ownKey) {
+            ownKey = ask.key
+            if (ownFails > 0) { ownFails = 0; answerAfter = 0 }
+        }
         if (fetch?.isActive == true || at < answerAfter) return
         // The car's position now beats the one it asked from, which a refusal would only repeat.
         val p = freshPose() ?: ask.pose?.let { CarPose(it.lat, it.lon, it.bearing, it.speed ?: 0.0, at) } ?: phonePose()
