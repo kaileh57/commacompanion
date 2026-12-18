@@ -24,8 +24,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # A new push to a pull request cancels its older build. Builds bound for a release never share a group, so a
+    # re-run of an old one cannot cancel the newest; Publish decides which of them ships.
     concurrency:
-      group: android-build-${{ github.ref }}
+      group: android-build-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -135,6 +137,8 @@ jobs:
     concurrency:
       group: android-publish
       cancel-in-progress: false
+      # Every pending publish waits its turn; by default a newer one would cancel the one before.
+      queue: max
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -164,28 +168,49 @@ jobs:
             exit 1
           fi
 
-      # gh uploads the APK to a draft and publishes it after, so the newest release always holds its APK.
+      # gh uploads the APK to a draft and publishes it after, so the newest release always holds its APK. Only the
+      # highest build number ships; older releases are deleted once a newer one is live.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TAG: v0.1.${{ github.run_number }}
         run: |
-          # A run that finishes after a newer one publishes nothing, and a re-run replaces its own APK.
-          newest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
-          if [[ "$newest" =~ ^v0\.1\.([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" -gt "$GITHUB_RUN_NUMBER" ]; then
-            echo "$newest is newer than $TAG."
-            exit 0
+          set -o pipefail
+          number() { [[ "$1" =~ ^v0\.1\.([0-9]+)$ ]] && echo "${BASH_REMATCH[1]}" || echo -1; }
+          releases=$(gh api "repos/$REPO/releases" --paginate --jq '.[] | "\(.tag_name) \(.draft) \(.id)"')
+          highest=-1
+          while read -r tag draft id; do
+            [ -n "$tag" ] && [ "$draft" = false ] && [ "$(number "$tag")" -gt "$highest" ] && highest=$(number "$tag")
+          done <<< "$releases"
+          if [ "$highest" -gt "$GITHUB_RUN_NUMBER" ]; then
+            echo "::error::v0.1.$highest is newer than $TAG, so $TAG is not published."
+            exit 1
           fi
-          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
-            gh release upload "$TAG" commacompanion.apk --repo "$REPO" --clobber
-            exit 0
+          # A draft left by a create that was stopped part way is removed and made again.
+          while read -r tag draft id; do
+            [ "$tag" = "$TAG" ] && [ "$draft" = true ] && gh api -X DELETE "repos/$REPO/releases/$id"
+          done <<< "$releases"
+          notes="Built from $GITHUB_SHA. Install over the last build; your comma's pairing is kept."
+          if [ "$highest" = "$GITHUB_RUN_NUMBER" ]; then
+            # A re-run: the release is live. An APK already there stays; a missing one is uploaded.
+            assets=$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[].name')
+            grep -qx commacompanion.apk <<< "$assets" || gh release upload "$TAG" commacompanion.apk --repo "$REPO"
+          else
+            gh release create "$TAG" commacompanion.apk --repo "$REPO" --target "$GITHUB_SHA" --title "$TAG" --latest \
+              --notes "$notes"
           fi
-          gh release create "$TAG" commacompanion.apk --repo "$REPO" --target "$GITHUB_SHA" --title "$TAG" --latest \
-            --notes "Built from $GITHUB_SHA. Install over the last build; your comma's pairing is kept."
           if [ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" != "$TAG" ]; then
             echo "::error::$TAG is not the latest release."
             exit 1
           fi
-          gh api "repos/$REPO/releases" --paginate --jq ".[] | select(.tag_name != \"$TAG\") | .tag_name" |
-            while read -r old; do gh release delete "$old" --repo "$REPO" --cleanup-tag --yes; done
+          # Only releases older than this one go. A failed delete leaves an old release, not a broken one.
+          while read -r tag draft id; do
+            [ -z "$tag" ] || [ "$tag" = "$TAG" ] && continue
+            [ "$(number "$tag")" -ge "$GITHUB_RUN_NUMBER" ] && continue
+            if [ "$draft" = true ]; then
+              gh api -X DELETE "repos/$REPO/releases/$id" || echo "::warning::Could not delete draft $id."
+            else
+              gh release delete "$tag" --repo "$REPO" --cleanup-tag --yes || echo "::warning::Could not delete $tag."
+            fi
+          done <<< "$releases"
