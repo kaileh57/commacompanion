@@ -72,10 +72,10 @@ fun CompanionUi(app: CompanionApp, state: CompanionState, shared: Place?, consum
         if (reduced) tween(155) else spring(1f, 320f), label = "Destination picker")
     // Nothing is a destination until a row is picked, so half-typed text never fetches a route.
     val target = picker.setup.choice
-    RequestLocation(picker)
     // The route starts where the phone is; a phone that will not say leaves the car in the demo city.
     // A paired comma routes from where the car itself is, read once each time the picker opens.
     val osm = state.current.ble
+    RequestLocation(picker, osm)
     val carAt = carOrigin(picker.open, osm)
     val located = if (osm) carAt != null else Whereabouts.settled || !Maps.live
     val origin = carAt ?: Whereabouts.point ?: Maps.parked

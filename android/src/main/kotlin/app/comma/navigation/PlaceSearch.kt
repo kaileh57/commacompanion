@@ -2,6 +2,7 @@ package app.comma.navigation
 
 import androidx.compose.runtime.*
 import app.comma.core.*
+import app.comma.link.CarLink
 
 /** Farther than this from the demo city, its built-in places are of no use. */
 private const val DEMO_CITY_METERS = 80_000.0
@@ -10,7 +11,11 @@ private const val TYPING_MS = 350L
 
 /** True when the phone is somewhere the demo city's built-in places do not belong. */
 internal val away: Boolean
-    get() = Whereabouts.point?.let { it.distance(Maps.parked) > DEMO_CITY_METERS } ?: false
+    get() = nearby?.let { it.distance(Maps.parked) > DEMO_CITY_METERS } ?: false
+
+/** Where to look for places: the phone's last fix, else the paired car's last known position. */
+internal val nearby: Point?
+    get() = Whereabouts.point ?: CarLink.pose.value?.takeIf { it.lat != 0.0 || it.lon != 0.0 }?.point
 
 /** One row per place: two branches on the same street share a name and a detail, never an id. */
 internal val Place.key get() = id ?: "$name|$detail|$variant"
@@ -25,7 +30,7 @@ internal fun List<Place>.nearHere(away: Boolean) = if (away) filter { it !in des
 @Composable
 internal fun placeSearch(state: CompanionState, query: String, session: String, rows: Int,
                          paused: Boolean = false): List<Suggestion> {
-    val here = Whereabouts.point
+    val here = nearby
     val away = away
     val local = remember(state.recent, state.favorites, query, away, rows) {
         state.suggestions(query, limit = if (away) rows + destinations.size else rows)

@@ -103,5 +103,5 @@ fun carOrigin(open: Boolean, osm: Boolean): Point? {
     // Each pose recomposes; the origin changes only when a fresh one replaces none, so the route is asked once.
     val pose = CarLink.pose.collectAsState().value
     val fresh = pose != null && System.currentTimeMillis() - pose.atMs < POSE_FRESH_MS
-    return remember(open, osm, fresh, Whereabouts.point) { if (osm) carOrigin() else null }
+    return remember(open, osm, fresh, Whereabouts.point, Whereabouts.precise() != null) { if (osm) carOrigin() else null }
 }

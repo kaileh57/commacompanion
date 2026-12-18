@@ -169,15 +169,20 @@ sealed interface Receipt {
     }
 }
 
-/** The car's open request for a route, answered once per (seq, since_ms) as the contract asks. */
-data class RouteAsk(val seq: Long, val sinceMs: Long, val kind: String, val pose: NavStatus.Pose, val avoid: NavStatus.Avoid?) {
+/**
+ * The car's open request for a route, answered once per (seq, since_ms) as the contract asks. [pose] is null when the
+ * car had no fix as the request opened, as under an overpass: the answer then starts from a fresher position.
+ */
+data class RouteAsk(val seq: Long, val sinceMs: Long, val kind: String, val pose: NavStatus.Pose?, val avoid: NavStatus.Avoid?,
+                    val destination: NavStatus.Destination? = null) {
     val key get() = seq to sinceMs
 
     companion object {
         fun of(status: NavStatus?): RouteAsk? {
             val r = status?.request ?: return null
-            if (r.seq <= 0 || (r.pose.lat == 0.0 && r.pose.lon == 0.0)) return null
-            return RouteAsk(r.seq, r.sinceMs, r.kind, r.pose, r.avoid)
+            if (r.seq <= 0) return null
+            return RouteAsk(r.seq, r.sinceMs, r.kind, r.pose.takeIf { it.lat != 0.0 || it.lon != 0.0 }, r.avoid,
+                r.destination?.takeIf { it.lat != 0.0 || it.lon != 0.0 })
         }
     }
 }

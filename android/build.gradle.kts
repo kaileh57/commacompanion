@@ -41,10 +41,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    // CI names the lasting debug key's file; on a workstation the SDK's own debug key signs.
-    providers.environmentVariable("DEBUG_KEYSTORE_FILE").orNull?.let { path ->
-        signingConfigs.getByName("debug") { storeFile = file(path) }
-    }
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -83,6 +79,14 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+// The golden tests read TurnPilot's status documents from a checkout beside this one. Declared as inputs, a new
+// corpus or the TURNPILOT_FIXTURES switch reruns them rather than replaying a cached result.
+tasks.withType<Test>().configureEach {
+    inputs.files(fileTree(rootDir.resolve("../turnpilot/openpilot/turnpilot/nav/tests/fixtures/status")))
+        .withPropertyName("turnpilotStatus").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property("turnpilotFixtures", providers.environmentVariable("TURNPILOT_FIXTURES").orElse(""))
 }
 
 kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)

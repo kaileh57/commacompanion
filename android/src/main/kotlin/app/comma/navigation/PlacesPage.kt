@@ -23,7 +23,7 @@ fun PlacesPage(state: CompanionState, app: CompanionApp, nav: Router) {
     val result = placeSearch(state, query, session, ROWS)
     val context = LocalContext.current
     // This page never asks for the phone's location; it only uses what the driver already allowed.
-    LaunchedEffect(Unit) { if (Maps.live && Whereabouts.allowed(context)) Whereabouts.find(context) }
+    LaunchedEffect(Unit) { if ((Maps.live || state.current.ble) && Whereabouts.allowed(context)) Whereabouts.find(context) }
     val away = away
     val parked = Whereabouts.point ?: Maps.parked
     Column(Modifier.fillMaxSize().padding(horizontal = Space.gutter)) {
@@ -100,7 +100,7 @@ fun PlaceDetail(place: Place, state: CompanionState, app: CompanionApp, start: (
     }
     Spacer(Modifier.height(Space.lg))
     // The real route is fetched and shown by the picker; only the offline city has one to show here.
-    if (!Maps.live) {
+    if (!Maps.live && !state.current.ble) {
         Item(R.drawable.ic_route, "Demo route",
             "${distance(plan.meters, state.metric)} · ${duration(((plan.durationMs + 59_999) / 60_000).toInt() * 60)}")
         Spacer(Modifier.height(Space.lg))

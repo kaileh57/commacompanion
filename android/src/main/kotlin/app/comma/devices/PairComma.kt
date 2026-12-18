@@ -1,9 +1,5 @@
 package app.comma.devices
 
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,10 +22,6 @@ import app.comma.ui.*
 
 private const val DIGITS = 8
 
-private val permissions = if (Build.VERSION.SDK_INT >= 31)
-    arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-    else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-
 /**
  * Pairs with a comma through sunnypilot's own Connect phone screen: the driver types its eight-digit code, checks the
  * six digits the comma then shows beside Allow, and taps Allow there.
@@ -39,9 +31,7 @@ internal fun PairComma(state: CompanionState, close: () -> Unit) {
     val pairing by CarLink.pairing.collectAsState()
     var code by rememberSaveable { mutableStateOf("") }
     var started by rememberSaveable { mutableStateOf(false) }
-    val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) { granted ->
-        if (granted.values.all { it }) CarLink.pair(code)
-    }
+    val bluetooth = rememberBluetoothAsk { CarLink.pair(code) }
     LaunchedEffect(pairing, state.fleet) {
         if (started && pairing == Pairing.Idle && state.fleet.any { it.ble }) close()
     }
@@ -49,7 +39,7 @@ internal fun PairComma(state: CompanionState, close: () -> Unit) {
     DisposableEffect(Unit) { onDispose { if (CarLink.pairing.value != Pairing.Idle) CarLink.stopPairing() } }
     fun pair() {
         started = true
-        if (CarLink.allowed()) CarLink.pair(code) else ask.launch(permissions)
+        if (CarLink.allowed()) CarLink.pair(code) else bluetooth.ask()
     }
     SheetTitle("Pair comma", "Code from Connect phone on the comma")
     when (val p = pairing) {
@@ -64,6 +54,7 @@ internal fun PairComma(state: CompanionState, close: () -> Unit) {
         else -> {
             CodeField(code) { code = it }
             if (p is Pairing.Failed) Item(R.drawable.ic_x, p.why, tint = colors.error)
+            else if (bluetooth.denied && !CarLink.allowed()) Item(R.drawable.ic_x, "Nearby devices not allowed", tint = colors.error)
             Spacer(Modifier.height(Space.lg))
             ActionButton(if (p is Pairing.Failed) "Try again" else "Pair", enabled = code.length == DIGITS, onClick = ::pair)
         }
@@ -87,6 +78,7 @@ private fun CodeField(value: String, change: (String) -> Unit) {
 @Composable
 internal fun CommaConnection(close: () -> Unit) {
     val link by CarLink.link.collectAsState()
+    val bluetooth = rememberBluetoothAsk { CarLink.retry() }
     val (name, detail) = when (val l = link) {
         is Link.Connected -> l.name to "Connected"
         is Link.Searching -> l.name to "Looking for the comma"
@@ -95,7 +87,8 @@ internal fun CommaConnection(close: () -> Unit) {
         Link.Unpaired -> "comma" to "Not paired"
     }
     SheetTitle(name, "Bluetooth · $detail")
-    if (link is Link.Offline || link is Link.NeedsPermission) Item(R.drawable.ic_refresh_cw, "Connect now") { CarLink.retry() }
+    if (link is Link.NeedsPermission) Item(R.drawable.ic_bluetooth, "Allow Nearby devices") { bluetooth.ask() }
+    if (link is Link.Offline) Item(R.drawable.ic_refresh_cw, "Connect now") { CarLink.retry() }
     Item(R.drawable.ic_trash_2, "Forget comma", tint = colors.error) {
         CarLink.forget()
         close()

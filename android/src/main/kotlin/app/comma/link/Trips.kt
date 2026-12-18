@@ -24,13 +24,13 @@ internal object Trips {
 
     /**
      * The answer to the car's open request: a fresh Valhalla route that avoids the turn the car could not take, from
-     * [fresh] (the car's own position now) or else the pose it asked from. Null when no route could be found. The
-     * trip keeps its route until the car drives the answer.
+     * [fresh] (the car's own position now) or else the pose it asked from. Null when no route could be found, or
+     * when there is no position to route from. The trip keeps its route until the car drives the answer.
      */
     suspend fun answer(trip: Trip, status: NavStatus?, fresh: CarPose?, seq: () -> Int): Answer? {
         val ask = RouteAsk.of(status) ?: return null
         val from = fresh?.let { TurnPilot.Origin(it.lat, it.lon, TurnPilot.heading(it.bearing, it.speed)) }
-            ?: TurnPilot.Origin(ask.pose.lat, ask.pose.lon, TurnPilot.heading(ask.pose.bearing, ask.pose.speed))
+            ?: ask.pose?.let { TurnPilot.Origin(it.lat, it.lon, TurnPilot.heading(it.bearing, it.speed)) } ?: return null
         val avoid = ask.avoid?.takeIf { it.lat != 0.0 || it.lon != 0.0 }?.let { listOf(it.lat to it.lon) }.orEmpty()
         val found = Osm.route(trip.destination, from, avoid, fresh = true) ?: return null
         val now = System.currentTimeMillis()

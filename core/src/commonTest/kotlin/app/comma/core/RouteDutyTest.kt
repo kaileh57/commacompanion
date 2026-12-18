@@ -41,6 +41,25 @@ class RouteDutyTest {
     }
 
     @Test
+    fun aRerouteAskedWithoutAFixIsStillAnswered() {
+        // navd leaves request.pose out when the reroute opens with no fix, under an overpass say.
+        val blind = ask.copy(pose = NavStatus.Pose())
+        val s = status("trip-1", "rerouting", running = "trip-1", request = blind)
+        val asked = RouteAsk.of(s)!!
+        assertNull(asked.pose)
+        assertEquals(Step.Answer, RouteDuty.step("trip-1", s, RouteDuty.Memory(sent = setOf("trip-1")), now))
+    }
+
+    @Test
+    fun aRouteRequestCarriesItsDestination() {
+        val connect = ask.copy(kind = "route", destination = NavStatus.Destination(32.7, -117.1))
+        val asked = RouteAsk.of(status("dest-1", "pending", request = connect))!!
+        assertEquals("route", asked.kind)
+        assertEquals(NavStatus.Destination(32.7, -117.1), asked.destination)
+        assertNull(RouteAsk.of(status("trip-1", "rerouting", request = ask))!!.destination)
+    }
+
+    @Test
     fun aRouteHeldForTheTurnIsNeverResent() {
         val s = status("trip-0", "active", waiting = "trip-1")
         assertEquals(Step.Wait, RouteDuty.step("trip-1", s, RouteDuty.Memory(), now))

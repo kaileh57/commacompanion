@@ -1,7 +1,10 @@
 package app.comma.navigation
 
+import android.content.Context
+import android.content.pm.PackageManager
 import app.comma.core.*
 import java.net.HttpURLConnection
+import java.security.MessageDigest
 import java.net.URL
 import org.json.JSONObject
 
@@ -19,6 +22,18 @@ internal object GoogleApi {
     // "Take the ramp on the left onto US-101 S" names its road after "onto", not after the first "on".
     private val joints = listOf(" onto ", " toward ", " on ")
 
+    /** This app's package and signing certificate's SHA-1, which a key restricted to Android apps is checked against. */
+    @Volatile private var caller: Pair<String, String>? = null
+
+    fun attach(context: Context) {
+        caller = runCatching {
+            val signers = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                .signingInfo?.apkContentsSigners
+            val cert = signers?.firstOrNull()?.toByteArray() ?: return@runCatching null
+            context.packageName to MessageDigest.getInstance("SHA-1").digest(cert).joinToString("") { "%02X".format(it) }
+        }.getOrNull()
+    }
+
     private fun post(url: String, fields: String, body: JSONObject): JSONObject? = runCatching {
         val call = URL(url).openConnection() as HttpURLConnection
         try {
@@ -28,6 +43,8 @@ internal object GoogleApi {
             call.doOutput = true
             call.setRequestProperty("Content-Type", "application/json")
             call.setRequestProperty("X-Goog-Api-Key", MapsKey.value)
+            // A key restricted to this Android app is honoured on the web services only with these two.
+            caller?.let { (pkg, cert) -> call.setRequestProperty("X-Android-Package", pkg); call.setRequestProperty("X-Android-Cert", cert) }
             call.setRequestProperty("X-Goog-FieldMask", fields)
             call.outputStream.use { it.write(body.toString().toByteArray()) }
             val code = call.responseCode

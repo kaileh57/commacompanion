@@ -41,9 +41,15 @@ internal object Maps {
     var own by mutableStateOf(false)
         private set
 
-    /** Keeps the driver's own key, or forgets it with an empty [text]. False when [text] is not a Google key. */
-    fun useKey(text: String): Boolean {
-        if (text.isEmpty()) MapsKey.clear() else if (!MapsKey.save(text)) return false
+    /**
+     * Keeps the driver's own key, or forgets it with an empty [text]. False when [text] is not a Google key or the
+     * Keystore could not seal it. The Keystore work runs off the main thread.
+     */
+    suspend fun useKey(text: String): Boolean {
+        val kept = withContext(Dispatchers.Default) {
+            runCatching { if (text.isEmpty()) { MapsKey.clear(); true } else MapsKey.save(text) }.getOrDefault(false)
+        }
+        if (!kept) return false
         live = MapsKey.value.isNotEmpty()
         own = MapsKey.own
         refused = false
@@ -66,6 +72,7 @@ internal object Maps {
         folder = File(context.filesDir, "routes").apply { mkdirs() }
         counts = context.getSharedPreferences("maps-use", Context.MODE_PRIVATE)
         MapsKey.attach(context)
+        GoogleApi.attach(context)
         live = MapsKey.value.isNotEmpty()
         own = MapsKey.own
     }

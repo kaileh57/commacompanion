@@ -83,15 +83,15 @@ internal fun RequestDriveNotifications(picker: DrivePicker, landed: Boolean) {
 
 /** Ask where the phone is the first time the picker opens, and look again each time it opens after. */
 @Composable
-internal fun RequestLocation(picker: DrivePicker) {
+internal fun RequestLocation(picker: DrivePicker, osm: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         scope.launch { Whereabouts.find(context) }
     }
     LaunchedEffect(picker.open) {
-        // Without real streets there is nothing a location could change.
-        if (!picker.open || !Maps.live) return@LaunchedEffect
+        // Without real streets there is nothing a location could change; a paired comma always routes on real ones.
+        if (!picker.open || !Maps.live && !osm) return@LaunchedEffect
         val prefs = context.getSharedPreferences("guidance-ui", Context.MODE_PRIVATE)
         if (Whereabouts.allowed(context) || prefs.getBoolean("located", false)) Whereabouts.find(context)
         else {

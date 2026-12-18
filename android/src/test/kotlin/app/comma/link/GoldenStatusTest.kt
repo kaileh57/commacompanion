@@ -187,6 +187,28 @@ class GoldenStatusTest {
     }
 
     @Test
+    fun aBareDestinationAsksForARouteToItself() {
+        // With no trip on the phone, the link routes there from where the car asked, and answers its seq.
+        val ask = RouteAsk.of(doc("pending_destination"))!!
+        assertEquals("route", ask.kind)
+        assertEquals(1L, ask.seq)
+        assertEquals(32.705396, ask.destination?.lat)
+        assertTrue(ask.pose != null)
+        assertEquals(ask, CarDuty.destination(doc("pending_destination"), null, 0))
+        // A reroute or a refused reroute answer is the trip's to answer, not a destination's.
+        assertNull(CarDuty.destination(doc("rejected_stale_answer"), null, 0))
+        assertNull(CarDuty.destination(doc("rerouting_missed_turn"), null, 0))
+    }
+
+    @Test
+    fun anEndLeavesTheNextTripsWaitingRouteAlone() {
+        // trip-2 waits behind the turn to replace trip-1: a second cancel of trip-1 would drop it.
+        assertEquals(CarDuty.End.Done, CarDuty.end(doc("replace_pending"), setOf("trip-1"), "trip-1", 0, 10_000))
+        assertEquals(CarDuty.End.Cancel("trip-1"), CarDuty.end(doc("active_committed"), setOf("trip-1"), "trip-1", 0, 10_000))
+        assertEquals(CarDuty.End.Done, CarDuty.end(doc("ended_cancelled"), setOf("trip-1"), "trip-1", 0, 10_000))
+    }
+
+    @Test
     fun aKeepOrTurnPromptReadsAsTheCarWrites() {
         assertEquals(Notice("Signal left: Elm St", NoticeTone.Ask), CarFeed.signalNotice(doc("active_done_left_prompt")))
         assertEquals(Notice("Signal right: Elm St", NoticeTone.Done), CarFeed.signalNotice(doc("active_done_right_stalk_held")))
