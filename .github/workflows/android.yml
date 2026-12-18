@@ -49,7 +49,9 @@ jobs:
             # Google's own words, numbers masked, so a refusal can be read in the log.
             echo "$url: $(echo "$body" | tr -d '\n' | grep -oE '"(message|status|reason|domain)": *"[^"]*"' |
               sed -E 's/[0-9]{5,}/<n>/g' | tr '\n' ' ')"
-            if [ "$reason" != API_KEY_SERVICE_BLOCKED ]; then
+            # A key whose restriction leaves the API out is refused API_KEY_SERVICE_BLOCKED or ACCESS_DENIED; a project
+            # without the API (SERVICE_DISABLED), without billing or with another app's key gives another reason.
+            if [ "$reason" != API_KEY_SERVICE_BLOCKED ] && [ "$reason" != ACCESS_DENIED ]; then
               echo "::error::$url did not refuse MAPS_TILES_KEY for its API restriction (${reason:-no refusal}). Allow the key only the Maps SDK for Android."
               exit 1
             fi
