@@ -1,4 +1,5 @@
-# Tests and builds the Android app on every push to main, then replaces the APK in the "latest" release.
+# Tests and builds the Android app on every push to main, then publishes it as release v0.1.<run number> and deletes
+# the older releases, so releases/latest/download/commacompanion.apk is always the newest build.
 # The build carries only a map key, when the MAPS_TILES_KEY secret is set; the driver pastes their own key for
 # search and routes under Location & Nav.
 name: Android
@@ -50,6 +51,7 @@ jobs:
       - name: Test and build
         env:
           TURNPILOT_FIXTURES: 1
+          BUILD_NUMBER: ${{ github.run_number }}
           # Allowed only the Maps SDK for Android, which Google does not charge for. Without it the map stays offline.
           MAPS_TILES_KEY: ${{ secrets.MAPS_TILES_KEY }}
         run: >
@@ -149,32 +151,28 @@ jobs:
             exit 1
           fi
 
-      # The new APK is uploaded under its commit's name, then takes the fixed name. GitHub allows one asset per name,
-      # so the fixed URL is missing for the one call between delete and rename.
+      # gh uploads the APK to a draft and publishes it after, so the newest release always holds its APK.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          TAG: v0.1.${{ github.run_number }}
         run: |
-          notes="Built from $GITHUB_SHA. Install over the last build; your comma's pairing is kept."
-          if ! gh release view latest --repo "$REPO" > /dev/null 2>&1; then
-            gh release create latest commacompanion.apk --repo "$REPO" --target "$GITHUB_SHA" --title "Latest build" --notes "$notes"
+          # A run that finishes after a newer one publishes nothing, and a re-run replaces its own APK.
+          newest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
+          if [[ "$newest" =~ ^v0\.1\.([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" -gt "$GITHUB_RUN_NUMBER" ]; then
+            echo "$newest is newer than $TAG."
             exit 0
           fi
-          next="commacompanion-$GITHUB_SHA.apk"
-          cp commacompanion.apk "$next"
-          gh release upload latest "$next" --repo "$REPO" --clobber
-          old=$(gh api "repos/$REPO/releases/tags/latest" --jq '.assets[] | select(.name == "commacompanion.apk") | .id')
-          new=$(gh api "repos/$REPO/releases/tags/latest" --jq ".assets[] | select(.name == \"$next\") | .id")
-          if [ -z "$new" ]; then
-            echo "::error::The uploaded APK is not in the release."
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            gh release upload "$TAG" commacompanion.apk --repo "$REPO" --clobber
+            exit 0
+          fi
+          gh release create "$TAG" commacompanion.apk --repo "$REPO" --target "$GITHUB_SHA" --title "$TAG" --latest \
+            --notes "Built from $GITHUB_SHA. Install over the last build; your comma's pairing is kept."
+          if [ "$(gh api "repos/$REPO/releases/latest" --jq .tag_name)" != "$TAG" ]; then
+            echo "::error::$TAG is not the latest release."
             exit 1
           fi
-          if [ -n "$old" ]; then gh api -X DELETE "repos/$REPO/releases/assets/$old"; fi
-          for try in 1 2 3; do
-            gh api -X PATCH "repos/$REPO/releases/assets/$new" -f name=commacompanion.apk > /dev/null && break
-            [ "$try" = 3 ] && exit 1
-            sleep 5
-          done
-          gh api -X PATCH "repos/$REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true > /dev/null
-          gh release edit latest --repo "$REPO" --notes "$notes"
+          gh api "repos/$REPO/releases" --paginate --jq ".[] | select(.tag_name != \"$TAG\") | .tag_name" |
+            while read -r old; do gh release delete "$old" --repo "$REPO" --cleanup-tag --yes; done

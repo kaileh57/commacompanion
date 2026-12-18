@@ -55,14 +55,16 @@ The Android app sends routes to a comma running [TurnPilot](https://github.com/k
 
 ### Install
 
-Every push to `main` runs the tests and publishes a new APK, built without a Google Maps key, to the [latest release](https://github.com/kaileh57/commacompanion/releases/tag/latest). On the phone:
+Every push to `main` runs the tests and publishes a new APK as its own release, numbered `v0.1.<build>`. Its only Google key draws the map, and Google does not charge for that. On the phone:
 
-1. Open https://github.com/kaileh57/commacompanion/releases/download/latest/commacompanion.apk and open the downloaded file.
+1. Open https://github.com/kaileh57/commacompanion/releases/latest/download/commacompanion.apk and open the downloaded file.
 2. Allow your browser to install apps when Android asks.
 
-Each build is signed with the same key, so a new APK installs over the last one and keeps the comma's pairing.
+Each build is signed with the same key, so a new APK installs over the last one and keeps the comma's pairing. To get updates as they ship, add `https://github.com/kaileh57/commacompanion` to [Obtainium](https://github.com/ImranR98/Obtainium).
 
-To build it yourself, run `./gradlew :android:assembleDebug` and install `android/build/outputs/apk/debug/android-debug.apk` with `adb install -r`. A build made with a Google Maps key carries that key inside the APK. Restrict the key in the Google Cloud console to the package `app.comma.companion` and your signing certificate before you share the file.
+A build of your own is version 0.1.1, older than any published one, so install it with `adb install -r -d`.
+
+To build it yourself, run `./gradlew :android:assembleDebug` and install `android/build/outputs/apk/debug/android-debug.apk`. A build made with a Google Maps key carries that key inside the APK. Restrict the key in the Google Cloud console to the package `app.comma.companion` and your signing certificate before you share the file.
 
 ### Pair the comma
 

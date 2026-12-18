@@ -16,6 +16,7 @@ val keychain = if (!System.getProperty("os.name").startsWith("Mac")) providers.p
 val mapsKey = if (testing) "" else providers.environmentVariable("MAPS_API_KEY").orElse(keychain).getOrElse("")
 // A key allowed only the Maps SDK for Android, which Google does not charge for, draws Google's map in a published
 // build. It goes into the manifest alone, so search and routes never use it.
+val build = providers.environmentVariable("BUILD_NUMBER").map { it.toInt() }.getOrElse(0).coerceAtLeast(1)
 val tilesKey = mapsKey.ifEmpty { providers.environmentVariable("MAPS_TILES_KEY").getOrElse("") }
 
 android {
@@ -25,8 +26,9 @@ android {
         applicationId = "app.comma.companion"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI numbers each build, so an updater sees a newer version; a local build is 0.1.1.
+        versionCode = build
+        versionName = "0.1.$build"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
         buildConfigField("String", "MAPS_KEY", "\"$mapsKey\"")
