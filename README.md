@@ -39,6 +39,8 @@ To work in Android Studio instead, open the repository root and run the `android
 
 Without a key, the app draws its own offline map and a built-in demo route. With a key, it uses Google place search and real routes, and a build that carries the key also draws Google Maps tiles. To use your own key without building the app, open **Location & Nav**, tap **Google Maps key** and paste it. The app keeps it encrypted with the Android Keystore and sends it only to Google. The Maps SDK reads a key only from the APK's manifest, so a pasted key does not turn on Google's map tiles.
 
+The published APK draws Google's map with a second key, set as the `MAPS_TILES_KEY` repository secret. Restrict that key to the Maps SDK for Android, which Google does not charge for, so a copy taken from the public APK can only draw maps. The build puts it only in the manifest, and search and routes never use it.
+
 The build reads the key from the `MAPS_API_KEY` environment variable:
 
 ```bash

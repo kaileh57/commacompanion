@@ -14,6 +14,9 @@ val keychain = if (!System.getProperty("os.name").startsWith("Mac")) providers.p
     commandLine("sh", "-c", "security find-generic-password -s comma-maps-api-key -w 2>/dev/null || true")
 }.standardOutput.asText.map { it.trim() }
 val mapsKey = if (testing) "" else providers.environmentVariable("MAPS_API_KEY").orElse(keychain).getOrElse("")
+// A key allowed only the Maps SDK for Android, which Google does not charge for, draws Google's map in a published
+// build. It goes into the manifest alone, so search and routes never use it.
+val tilesKey = mapsKey.ifEmpty { providers.environmentVariable("MAPS_TILES_KEY").getOrElse("") }
 
 android {
     namespace = "app.comma"
@@ -27,7 +30,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
         buildConfigField("String", "MAPS_KEY", "\"$mapsKey\"")
-        manifestPlaceholders["mapsKey"] = mapsKey
+        buildConfigField("boolean", "MAPS_TILES", "${tilesKey.isNotEmpty()}")
+        manifestPlaceholders["mapsKey"] = tilesKey
     }
     buildFeatures {
         compose = true
@@ -36,6 +40,10 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    // CI names the lasting debug key's file; on a workstation the SDK's own debug key signs.
+    providers.environmentVariable("DEBUG_KEYSTORE_FILE").orNull?.let { path ->
+        signingConfigs.getByName("debug") { storeFile = file(path) }
     }
     buildTypes {
         release {

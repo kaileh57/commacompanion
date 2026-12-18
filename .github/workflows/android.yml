@@ -1,5 +1,6 @@
 # Tests and builds the Android app on every push to main, then replaces the "latest" release's APK.
-# The build carries no Google Maps key: the driver pastes their own under Location & Nav.
+# The build carries only a map key, if the MAPS_TILES_KEY secret is set; the driver pastes their own key for
+# search and routes under Location & Nav.
 name: Android
 
 on:
@@ -51,21 +52,37 @@ jobs:
             echo "::warning::No DEBUG_KEYSTORE secret: this APK is signed with a new key and will not install over an earlier one."
             exit 0
           fi
-          mkdir -p ~/.android
-          echo "$DEBUG_KEYSTORE" | base64 -d > ~/.android/debug.keystore
+          echo "$DEBUG_KEYSTORE" | base64 -d > "$RUNNER_TEMP/debug.keystore"
+          echo "DEBUG_KEYSTORE_FILE=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
           echo "SIGNED=1" >> "$GITHUB_ENV"
 
       - name: Test and build
         env:
           TURNPILOT_FIXTURES: 1
+          # Allowed only the Maps SDK for Android, which Google does not charge for. Without it the map stays offline.
+          MAPS_TILES_KEY: ${{ secrets.MAPS_TILES_KEY }}
         run: >
           ./gradlew -Pkeyless
           :core:jvmTest :android:testDebugUnitTest :android:designCheck :android:lintDebug :android:assembleDebug
 
-      - name: No Maps key in the APK
+      - name: No other Maps key in the APK
+        env:
+          MAPS_TILES_KEY: ${{ secrets.MAPS_TILES_KEY }}
         run: |
-          if unzip -p android/build/outputs/apk/debug/android-debug.apk | grep -a -q -E 'AIza[0-9A-Za-z_-]{35}'; then
-            echo "::error::The APK holds a Google API key."
+          found=$(unzip -p android/build/outputs/apk/debug/android-debug.apk | grep -a -o -E 'AIza[0-9A-Za-z_-]{35}' | sort -u)
+          if [ -n "$(printf '%s\n' "$found" | grep -v -x -F "${MAPS_TILES_KEY:-none}" | grep .)" ]; then
+            echo "::error::The APK holds a Google API key other than the map key."
+            exit 1
+          fi
+
+      - name: Signed with the lasting key
+        if: env.SIGNED == '1'
+        run: |
+          want=$(keytool -list -v -keystore "$DEBUG_KEYSTORE_FILE" -storepass android | grep -m1 'SHA1:' | sed 's/.*SHA1: //; s/://g' | tr A-F a-f)
+          got=$("$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)" verify --print-certs \
+            android/build/outputs/apk/debug/android-debug.apk | grep -m1 'SHA-1 digest' | sed 's/.*: //')
+          if [ -z "$want" ] || [ "$want" != "$got" ]; then
+            echo "::error::The APK is not signed with the DEBUG_KEYSTORE key."
             exit 1
           fi
 

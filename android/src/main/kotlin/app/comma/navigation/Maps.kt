@@ -29,7 +29,7 @@ internal object Maps {
      * True while Google's map can draw: the build carries a key, since the Maps SDK reads one only from the manifest,
      * and the map has not failed to load.
      */
-    var tiles by mutableStateOf(BuildConfig.MAPS_KEY.isNotEmpty())
+    var tiles by mutableStateOf(BuildConfig.MAPS_TILES)
 
     /** True while place search and routes have a key, the driver's own or the build's. */
     var live by mutableStateOf(BuildConfig.MAPS_KEY.isNotEmpty())
