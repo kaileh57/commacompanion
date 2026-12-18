@@ -102,15 +102,21 @@ internal fun RequestLocation(picker: DrivePicker, osm: Boolean) {
         if (!picker.open || !Maps.live && !osm) return@LaunchedEffect
         val prefs = context.getSharedPreferences("guidance-ui", Context.MODE_PRIVATE)
         val allowed = Whereabouts.allowed(context)
-        if (!allowed && !prefs.getBoolean("located", false)) {
+        // An answer to the dialog looks for the phone itself.
+        val asking = if (!allowed && !prefs.getBoolean("located", false)) {
             prefs.edit { putBoolean("located", true) }
-            request.launch(Whereabouts.permissions)
+            true
         } else if (allowed && osm && !Whereabouts.fine(context) && !prefs.getBoolean("precise-asked", false)) {
             prefs.edit { putBoolean("precise-asked", true) }
-            request.launch(Whereabouts.permissions)
+            true
+        } else false
+        if (asking) request.launch(Whereabouts.permissions)
+        // With a Google key, one look per open: a moved fix re-runs the search, which on a timer would spend.
+        if (!osm) {
+            if (!asking) Whereabouts.find(context)
+            return@LaunchedEffect
         }
-        // Only for a paired comma: a moved fix re-runs the search, and with a Google key that would spend on a timer.
-        while (osm) {
+        while (true) {
             if (Whereabouts.allowed(context)) Whereabouts.find(context, REFRESH_AGE_MS)
             delay(REFRESH_MS)
         }

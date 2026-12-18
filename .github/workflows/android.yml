@@ -32,6 +32,32 @@ jobs:
         with:
           persist-credentials: false
 
+      # A key that Places, Routes or Geocoding accept would cost money in anyone's hands, so CI stops before Gradle
+      # runs: neither the build nor its cache ever holds such a key. A refused request is never billed. Each one
+      # carries this app's package and lasting certificate, so a key restricted only to this app does not pass for a
+      # map-only one, and each must be refused for the key's API restriction, not for an API the project lacks.
+      - name: Map key reaches only the map
+        env:
+          MAPS_TILES_KEY: ${{ secrets.MAPS_TILES_KEY }}
+        run: |
+          [ -z "$MAPS_TILES_KEY" ] && exit 0
+          app=(-H 'X-Android-Package: app.comma.companion' -H "X-Android-Cert: ${LASTING_CERT^^}")
+          for url in https://places.googleapis.com/v1/places:autocomplete https://routes.googleapis.com/directions/v2:computeRoutes; do
+            body=$(curl -s -X POST "$url" -H 'Content-Type: application/json' -H "X-Goog-Api-Key: $MAPS_TILES_KEY" \
+              -H 'X-Goog-FieldMask: *' "${app[@]}" -d '{}' || true)
+            reason=$(echo "$body" | grep -oE '"reason": *"[A-Z_]+"' | head -1 | grep -oE '[A-Z_]{2,}' || true)
+            if [ "$reason" != API_KEY_SERVICE_BLOCKED ]; then
+              echo "::error::$url did not refuse MAPS_TILES_KEY for its API restriction (${reason:-no refusal}). Allow the key only the Maps SDK for Android."
+              exit 1
+            fi
+          done
+          status=$(curl -s -G https://maps.googleapis.com/maps/api/geocode/json --data-urlencode "key=$MAPS_TILES_KEY" \
+            --data-urlencode address=0 "${app[@]}" | grep -oE '"status" *: *"[A-Z_]+"' | grep -oE '[A-Z_]{2,}' || true)
+          if [ "$status" != REQUEST_DENIED ]; then
+            echo "::error::Geocoding did not refuse MAPS_TILES_KEY (${status:-no answer}). Allow the key only the Maps SDK for Android."
+            exit 1
+          fi
+
       - name: TurnPilot status documents
         run: |
           mkdir -p ../turnpilot && cd ../turnpilot
@@ -84,24 +110,6 @@ jobs:
             echo "::error::The APK holds a Google API key outside the manifest."
             exit 1
           fi
-
-      # A key that Places or Routes accept would cost money in anyone's hands, so it never leaves this job. The empty
-      # request is never billed, and it carries this app's package and lasting certificate, so a key restricted only to
-      # this app does not pass for a map-only one. Google answers a key the API is closed to with 403.
-      - name: Map key reaches only the map
-        env:
-          MAPS_TILES_KEY: ${{ secrets.MAPS_TILES_KEY }}
-        run: |
-          [ -z "$MAPS_TILES_KEY" ] && exit 0
-          for url in https://places.googleapis.com/v1/places:autocomplete https://routes.googleapis.com/directions/v2:computeRoutes; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$url" -H 'Content-Type: application/json' \
-              -H "X-Goog-Api-Key: $MAPS_TILES_KEY" -H 'X-Goog-FieldMask: *' \
-              -H 'X-Android-Package: app.comma.companion' -H "X-Android-Cert: ${LASTING_CERT^^}" -d '{}')
-            if [ "$code" != 403 ]; then
-              echo "::error::$url did not refuse MAPS_TILES_KEY (HTTP $code). Allow the key only the Maps SDK for Android."
-              exit 1
-            fi
-          done
 
       # Only a build bound for the release leaves the runner.
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

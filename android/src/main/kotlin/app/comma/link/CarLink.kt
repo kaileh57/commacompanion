@@ -123,6 +123,10 @@ object CarLink {
     private var awaiting: Awaiting? = null
     private var fetch: Job? = null
     private var answerAfter = 0L
+    /** When a route last went to the car, so an End's repeated cancel does not overtake it. */
+    @Volatile private var sentAt = 0L
+    /** Own answers whose routing server was out of reach, in a row: each waits longer, none counts as an answer. */
+    private var ownFails = 0
     private var answerTries = 0
     private var fetchFails = 0
     /** The phone stopped answering the car's request; the driver's Retry starts again. */
@@ -429,7 +433,7 @@ object CarLink {
 
     /** Cancels again while the car still holds or keeps waiting any route of the ended trip. */
     private suspend fun follow(s: Session, e: Ending, now: NavStatus?) {
-        when (val step = CarDuty.end(now, e.ids, e.to, e.at, System.currentTimeMillis())) {
+        when (val step = CarDuty.end(now, e.ids, e.to, e.at, System.currentTimeMillis(), sentAt)) {
             is CarDuty.End.Cancel -> cancel(s, e, step.id)
             CarDuty.End.Done -> if (ending.compareAndSet(e, null)) endingHold?.cancel()
             CarDuty.End.Wait -> Unit
@@ -636,12 +640,22 @@ object CarLink {
             }
             if (app.garage.value?.active?.carRoute != null || ending.value != null || still?.key != ask.key) return@launch
             val id = TurnPilot.newId(t)
-            // Whatever comes of it, this request is answered: a failure waits out the backoff before the next try.
+            val why = if (found == null) Osm.failure ?: NO_ROUTE else null
+            if (why != null && why != NO_ROUTE) {
+                // Never reached the car, so it counts as no answer: asked again soon, as the trip path does.
+                Log.i(TAG, "own answer: $why")
+                ownFails++
+                answerAfter = t + minOf(ANSWER_BACKOFF_MS shl (ownFails - 1).coerceAtMost(5), ANSWER_BACKOFF_MAX_MS)
+                return@launch
+            }
+            ownFails = 0
+            // A route sent, or a server sure there is none: either answers this request, and the next try waits.
             destinationAnswered = CarDuty.Answered(id, ask.key, t, tries + 1)
             if (found == null) { Log.i(TAG, "own answer: no route"); return@launch }
             val doc = TurnPilot.route(id, ++sendSeq, t, from, to, found.steps, answers = ask.seq, parent = now?.parent)
             val sent = try { RouteDocs.forCar(doc) } catch (e: TooLarge) { Log.i(TAG, "own answer: too large"); return@launch }
             Trips.log(app, "destination", ask.kind, sent)
+            sentAt = System.currentTimeMillis()
             adopted[id] = to
             saveAdopted()
             try {
@@ -689,6 +703,7 @@ object CarLink {
             return false
         }
         Trips.log(app, trip.started.toString(), "route", sent)
+        sentAt = System.currentTimeMillis()
         try {
             set(s, buildJsonObject {
                 put("TurnPilotRoute", sent)

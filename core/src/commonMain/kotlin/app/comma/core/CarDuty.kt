@@ -8,6 +8,8 @@ package app.comma.core
 object CarDuty {
     /** How soon a cancel the car still shows no sign of is written again. */
     const val CANCEL_AGAIN_MS = 3_000L
+    /** How long a route just sent may take to show as waiting; a cancel then would drop it unseen. */
+    const val SEND_SETTLE_MS = 5_000L
     /** Faster than this, a car at the very spot of its last fix is the comma repeating a fix it has lost. */
     const val MOVING_MPS = 1.0
     /** Each refused answer is spoken on the car, so one request is answered at most this many times. */
@@ -27,9 +29,9 @@ object CarDuty {
 
     /**
      * The next step of an End: [ids] are every route the ended trip sent, [to] the id last cancelled (null before the
-     * first cancel) and [at] when.
+     * first cancel) and [at] when. [sentAt] is when the phone last sent the car a route.
      */
-    fun end(status: NavStatus?, ids: Set<String>, to: String?, at: Long, now: Long): End {
+    fun end(status: NavStatus?, ids: Set<String>, to: String?, at: Long, now: Long, sentAt: Long = 0): End {
         val r = status?.route ?: return End.Wait
         val target = listOfNotNull(status.held, r.waiting, r.id?.takeIf { r.state in live }).firstOrNull { it in ids }
         // A route the ended trip never sent, waiting behind the car's turn, replaces the ended route once the turn
@@ -39,6 +41,8 @@ object CarDuty {
         return when {
             target == null -> if (to != null) End.Done else End.Wait
             replacing -> End.Wait
+            // The next trip's route may be on its way, not yet shown waiting: cancelling again now would drop it.
+            target == to && now - sentAt < SEND_SETTLE_MS -> End.Wait
             target != to || now - at > CANCEL_AGAIN_MS -> End.Cancel(target)
             else -> End.Wait
         }

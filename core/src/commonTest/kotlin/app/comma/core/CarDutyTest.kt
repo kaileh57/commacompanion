@@ -47,6 +47,17 @@ class CarDutyTest {
         assertEquals(End.Cancel("trip-1"), CarDuty.end(s, ended, "trip-1", now - CarDuty.CANCEL_AGAIN_MS - 1, now))
     }
 
+    @Test
+    fun aRouteJustSentIsNotOvertakenByARepeatedCancel() {
+        // The next trip's route went out a second ago and the car has not shown it waiting yet.
+        val s = status("trip-1", "active", running = "trip-1")
+        val due = now - CarDuty.CANCEL_AGAIN_MS - 1
+        assertEquals(End.Wait, CarDuty.end(s, ended, "trip-1", due, now, sentAt = now - 1_000))
+        assertEquals(End.Cancel("trip-1"), CarDuty.end(s, ended, "trip-1", due, now, sentAt = now - CarDuty.SEND_SETTLE_MS))
+        // The first cancel of an End never waits.
+        assertEquals(End.Cancel("trip-1"), CarDuty.end(s, ended, null, 0, now, sentAt = now - 1_000))
+    }
+
     private val connect = NavStatus.Request(seq = 3, kind = "route", sinceMs = 50, pose = NavStatus.Pose(33.0, -96.7),
         destination = NavStatus.Destination(33.1, -96.8))
 
