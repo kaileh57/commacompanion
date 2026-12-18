@@ -15,6 +15,8 @@ permissions:
 env:
   # The TurnPilot commit whose status documents the golden tests read.
   TURNPILOT_SHA: d9359c5ee95dec3309b9229b53ee968014e6942d
+  # SHA-1 of the lasting signing certificate: every published APK carries it, so it is public.
+  LASTING_CERT: f3107859aa503db4f32d297999416e8e5147b771
 
 jobs:
   # Runs every build tool and test with a read-only token and no signing key.
@@ -54,13 +56,60 @@ jobs:
           ./gradlew -Pkeyless
           :core:jvmTest :android:testDebugUnitTest :android:designCheck :android:lintDebug :android:assembleDebug
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - name: Tools
+        run: echo "TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)" >> "$GITHUB_ENV"
+
+      # Checked before the APK leaves this job. The manifest stores its text as UTF-16, so every key in it is read
+      # with aapt2, and the rest of the APK is searched as bytes.
+      - name: Keys in the APK
+        env:
+          MAPS_TILES_KEY: ${{ secrets.MAPS_TILES_KEY }}
+        run: |
+          apk=android/build/outputs/apk/debug/android-debug.apk
+          manifest=$("$TOOLS/aapt2" dump xmltree --file AndroidManifest.xml "$apk")
+          inside=$(echo "$manifest" | grep -A1 '"com.google.android.geo.API_KEY"' | grep 'android:value' |
+            grep -o 'Raw: "[^"]*"' | sed 's/Raw: "//; s/"$//' || true)
+          if [ "$inside" != "$MAPS_TILES_KEY" ]; then
+            echo "::error::The manifest's Maps key is not the MAPS_TILES_KEY secret."
+            exit 1
+          fi
+          others=$(echo "$manifest" | grep -oE 'AIza[0-9A-Za-z_-]{35}' | grep -v -x -F "${MAPS_TILES_KEY:-none}" || true)
+          if [ -n "$others" ]; then
+            echo "::error::The manifest holds a Google API key other than MAPS_TILES_KEY."
+            exit 1
+          fi
+          if unzip -p "$apk" | grep -a -q -E 'AIza[0-9A-Za-z_-]{35}'; then
+            echo "::error::The APK holds a Google API key outside the manifest."
+            exit 1
+          fi
+
+      # A key that Places or Routes accept would cost money in anyone's hands, so it never leaves this job. The empty
+      # request is never billed, and it carries this app's package and lasting certificate, so a key restricted only to
+      # this app does not pass for a map-only one. Google answers a key the API is closed to with 403.
+      - name: Map key reaches only the map
+        env:
+          MAPS_TILES_KEY: ${{ secrets.MAPS_TILES_KEY }}
+        run: |
+          [ -z "$MAPS_TILES_KEY" ] && exit 0
+          for url in https://places.googleapis.com/v1/places:autocomplete https://routes.googleapis.com/directions/v2:computeRoutes; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$url" -H 'Content-Type: application/json' \
+              -H "X-Goog-Api-Key: $MAPS_TILES_KEY" -H 'X-Goog-FieldMask: *' \
+              -H 'X-Android-Package: app.comma.companion' -H "X-Android-Cert: ${LASTING_CERT^^}" -d '{}')
+            if [ "$code" != 403 ]; then
+              echo "::error::$url did not refuse MAPS_TILES_KEY (HTTP $code). Allow the key only the Maps SDK for Android."
+              exit 1
+            fi
+          done
+
+      # Only a build bound for the release leaves the runner.
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: apk
           path: android/build/outputs/apk/debug/android-debug.apk
-          retention-days: 7
+          retention-days: 1
 
-  # Signs with the lasting key, checks the keys inside, and swaps the release's APK. A newer push never cancels it.
+  # Signs the checked APK with the lasting key and swaps the release's APK. A newer push never cancels it.
   publish:
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -95,48 +144,13 @@ jobs:
           want=$(keytool -list -v -keystore "$ks" -storepass android | grep -m1 'SHA1:' | sed 's/.*SHA1: //; s/://g' | tr A-F a-f)
           got=$("$TOOLS/apksigner" verify --print-certs commacompanion.apk | grep -m1 'SHA-1 digest' | sed 's/.*: //')
           rm -f "$ks"
-          if [ -z "$want" ] || [ "$want" != "$got" ]; then
-            echo "::error::The APK is not signed with the DEBUG_KEYSTORE key."
-            exit 1
-          fi
-          echo "CERT=$got" >> "$GITHUB_ENV"
-
-      # The manifest stores its text as UTF-16, so it is read with aapt2; everything else is searched as bytes.
-      - name: Keys in the APK
-        env:
-          MAPS_TILES_KEY: ${{ secrets.MAPS_TILES_KEY }}
-        run: |
-          inside=$("$TOOLS/aapt2" dump xmltree --file AndroidManifest.xml commacompanion.apk |
-            grep -A1 '"com.google.android.geo.API_KEY"' | grep 'android:value' | grep -o 'Raw: "[^"]*"' |
-            sed 's/Raw: "//; s/"$//' || true)
-          if [ "$inside" != "$MAPS_TILES_KEY" ]; then
-            echo "::error::The manifest's Maps key is not the MAPS_TILES_KEY secret."
-            exit 1
-          fi
-          if unzip -p commacompanion.apk | grep -a -q -E 'AIza[0-9A-Za-z_-]{35}'; then
-            echo "::error::The APK holds a Google API key outside the manifest."
+          if [ -z "$want" ] || [ "$want" != "$got" ] || [ "$got" != "$LASTING_CERT" ]; then
+            echo "::error::The APK is not signed with the lasting key."
             exit 1
           fi
 
-      # A key that Places or Routes accept would cost money in anyone's hands, so it is never published. The empty
-      # request is never billed, and it carries this app's package and certificate, so a key restricted only to this
-      # app does not pass for a map-only one. Google answers a key the API is closed to with 403.
-      - name: Map key reaches only the map
-        env:
-          MAPS_TILES_KEY: ${{ secrets.MAPS_TILES_KEY }}
-        run: |
-          [ -z "$MAPS_TILES_KEY" ] && exit 0
-          for url in https://places.googleapis.com/v1/places:autocomplete https://routes.googleapis.com/directions/v2:computeRoutes; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$url" -H 'Content-Type: application/json' \
-              -H "X-Goog-Api-Key: $MAPS_TILES_KEY" -H 'X-Goog-FieldMask: *' \
-              -H 'X-Android-Package: app.comma.companion' -H "X-Android-Cert: ${CERT^^}" -d '{}')
-            if [ "$code" != 403 ]; then
-              echo "::error::$url did not refuse MAPS_TILES_KEY (HTTP $code). Allow the key only the Maps SDK for Android."
-              exit 1
-            fi
-          done
-
-      # The old APK stays downloadable until the new one takes its name.
+      # The new APK is uploaded under its commit's name, then takes the fixed name. GitHub allows one asset per name,
+      # so the fixed URL is missing for the one call between delete and rename.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -152,7 +166,15 @@ jobs:
           gh release upload latest "$next" --repo "$REPO" --clobber
           old=$(gh api "repos/$REPO/releases/tags/latest" --jq '.assets[] | select(.name == "commacompanion.apk") | .id')
           new=$(gh api "repos/$REPO/releases/tags/latest" --jq ".assets[] | select(.name == \"$next\") | .id")
+          if [ -z "$new" ]; then
+            echo "::error::The uploaded APK is not in the release."
+            exit 1
+          fi
           if [ -n "$old" ]; then gh api -X DELETE "repos/$REPO/releases/assets/$old"; fi
-          gh api -X PATCH "repos/$REPO/releases/assets/$new" -f name=commacompanion.apk > /dev/null
+          for try in 1 2 3; do
+            gh api -X PATCH "repos/$REPO/releases/assets/$new" -f name=commacompanion.apk > /dev/null && break
+            [ "$try" = 3 ] && exit 1
+            sleep 5
+          done
           gh api -X PATCH "repos/$REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true > /dev/null
           gh release edit latest --repo "$REPO" --notes "$notes"

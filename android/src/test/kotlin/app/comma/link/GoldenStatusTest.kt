@@ -201,9 +201,21 @@ class GoldenStatusTest {
     }
 
     @Test
+    fun theLinkReroutesOnlyTheRoutesItOwns() {
+        assertEquals(RouteAsk.of(doc("rerouting_missed_turn")), CarDuty.reroute(doc("rerouting_missed_turn"), setOf("trip-1"), null, 0))
+        assertNull(CarDuty.reroute(doc("rerouting_missed_turn"), setOf("other"), null, 0))
+        // An answer the car holds for the turn is not sent again.
+        val waiting = doc("rerouting_answer_waiting")
+        val ask = RouteAsk.of(waiting)!!
+        val sent = CarDuty.Answered(waiting.route.waiting!!, ask.key, 0)
+        assertNull(CarDuty.reroute(waiting, setOf(waiting.held!!), sent, RouteDuty.ANSWER_MS * 4))
+    }
+
+    @Test
     fun anEndLeavesTheNextTripsWaitingRouteAlone() {
         // trip-2 waits behind the turn to replace trip-1: a second cancel of trip-1 would drop it.
-        assertEquals(CarDuty.End.Done, CarDuty.end(doc("replace_pending"), setOf("trip-1"), "trip-1", 0, 10_000))
+        assertEquals(CarDuty.End.Wait, CarDuty.end(doc("replace_pending"), setOf("trip-1"), "trip-1", 0, 10_000))
+        assertEquals(CarDuty.End.Done, CarDuty.end(doc("active_replacement_taken_over"), setOf("trip-1"), "trip-1", 0, 10_000))
         assertEquals(CarDuty.End.Cancel("trip-1"), CarDuty.end(doc("active_committed"), setOf("trip-1"), "trip-1", 0, 10_000))
         assertEquals(CarDuty.End.Done, CarDuty.end(doc("ended_cancelled"), setOf("trip-1"), "trip-1", 0, 10_000))
     }

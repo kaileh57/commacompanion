@@ -97,11 +97,12 @@ internal fun carLive(): CarLive {
     return CarFeed.live(status, driving?.first, driving?.second, CarLink.onroad)
 }
 
-/** [carOrigin], read once each time the picker opens and again when the car's first position arrives. */
+/** [carOrigin], read once each time the picker opens, when the car's first position arrives, and at each phone fix. */
 @Composable
 fun carOrigin(open: Boolean, osm: Boolean): Point? {
     // Each pose recomposes; the origin changes only when a fresh one replaces none, so the route is asked once.
     val pose = CarLink.pose.collectAsState().value
     val fresh = pose != null && System.currentTimeMillis() - pose.atMs < POSE_FRESH_MS
-    return remember(open, osm, fresh, Whereabouts.point, Whereabouts.precise() != null) { if (osm) carOrigin() else null }
+    // Keyed on the fix itself, not on its age: an origin found stays put while the picker keeps the fix fresh.
+    return remember(open, osm, fresh, Whereabouts.point, Whereabouts.fixedAt) { if (osm) carOrigin() else null }
 }

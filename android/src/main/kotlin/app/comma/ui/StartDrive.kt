@@ -1,5 +1,6 @@
 package app.comma.ui
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import app.comma.navigation.Maps
 import app.comma.navigation.Whereabouts
@@ -81,7 +82,14 @@ internal fun RequestDriveNotifications(picker: DrivePicker, landed: Boolean) {
     }
 }
 
-/** Ask where the phone is the first time the picker opens, and look again each time it opens after. */
+/** How often the open picker looks again, and how old a fix may be before it does: under the 60 s a car route allows. */
+private const val REFRESH_MS = 15_000L
+private const val REFRESH_AGE_MS = 30_000L
+
+/**
+ * Ask where the phone is the first time the picker opens, and keep the fix fresh while it stays open, so a place picked
+ * a minute in still routes the car from here. A phone allowed only Approximate is asked once more for Precise.
+ */
 @Composable
 internal fun RequestLocation(picker: DrivePicker, osm: Boolean) {
     val context = LocalContext.current
@@ -93,10 +101,18 @@ internal fun RequestLocation(picker: DrivePicker, osm: Boolean) {
         // Without real streets there is nothing a location could change; a paired comma always routes on real ones.
         if (!picker.open || !Maps.live && !osm) return@LaunchedEffect
         val prefs = context.getSharedPreferences("guidance-ui", Context.MODE_PRIVATE)
-        if (Whereabouts.allowed(context) || prefs.getBoolean("located", false)) Whereabouts.find(context)
-        else {
+        val allowed = Whereabouts.allowed(context)
+        if (!allowed && !prefs.getBoolean("located", false)) {
             prefs.edit { putBoolean("located", true) }
             request.launch(Whereabouts.permissions)
+        } else if (allowed && osm && !Whereabouts.fine(context) && !prefs.getBoolean("precise-asked", false)) {
+            prefs.edit { putBoolean("precise-asked", true) }
+            request.launch(Whereabouts.permissions)
+        }
+        // Only for a paired comma: a moved fix re-runs the search, and with a Google key that would spend on a timer.
+        while (osm) {
+            if (Whereabouts.allowed(context)) Whereabouts.find(context, REFRESH_AGE_MS)
+            delay(REFRESH_MS)
         }
     }
 }

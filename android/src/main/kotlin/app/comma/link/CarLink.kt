@@ -138,10 +138,12 @@ object CarLink {
     }
     /** Kept apart from the trip's memory, which a new trip clears, so a cancel outlives an app restart. */
     private val endingStore by lazy { app.getSharedPreferences("turnpilot-ending", 0) }
-    /** The route last sent to a destination the car had from elsewhere, while the phone had no trip. */
+    /** The route last sent while the phone had no trip: to a destination the car had from elsewhere, or a reroute. */
     private var destinationAnswered: CarDuty.Answered? = null
-    /** Answers to such a destination that the car refused or never showed, for the backoff before the next. */
-    private var destinationTries = 0
+    /** Those routes, by id, with where they go: no trip answers their reroutes, so the link does. */
+    private val adopted = mutableMapOf<String, TurnPilot.Destination>()
+    /** The car drives such a route, or asks for a route to a destination: the link stays up while it can. */
+    private val carAsks = MutableStateFlow(false)
     private val ending = MutableStateFlow<Ending?>(null)
     private var endingHold: Job? = null
     /** An ended trip still has a cancel to deliver: the drive service keeps the phone awake for it. */
@@ -173,10 +175,12 @@ object CarLink {
             }
         }
         owed?.let(::hold)
+        loadAdopted()
         scope.launch {
             // A failed pairing leaves the paired comma's link alone; only a pairing under way holds the radio.
-            combine(foreground, trip, pairing, ending, hasGrant) { f, t, p, e, g ->
-                g && (f > 0 || t != null || e != null) && (p == Pairing.Idle || p is Pairing.Failed)
+            val needed = ending.combine(carAsks) { e, a -> e != null || a }
+            combine(foreground, trip, pairing, needed, hasGrant) { f, t, p, o, g ->
+                g && (f > 0 || t != null || o) && (p == Pairing.Idle || p is Pairing.Failed)
             }.distinctUntilChanged().collectLatest { wanted ->
                 if (standIn) return@collectLatest
                 if (wanted) stayLinked() else link.value = idle()
@@ -281,8 +285,9 @@ object CarLink {
 
     /** Drops the comma from the phone and closes the link; the comma keeps its own list until the driver removes it. */
     fun forget() {
-        // A comma forgotten can no longer be told to cancel.
+        // A comma forgotten can no longer be told to cancel, and owns no routes.
         endingHold?.cancel(); ending.value = null
+        scope.launch { adopted.clear(); saveAdopted() }
         keys.grant = null
         hasGrant.value = false
         status.value = null; driving.value = null
@@ -363,7 +368,7 @@ object CarLink {
                             val lat = p.num("lat") ?: return@let
                             val lon = p.num("lng") ?: return@let
                             val speed = p.num("v_ego") ?: 0.0
-                            pose.value = CarPose(lat, lon, p.num("bearing"), speed, CarDuty.fixedAt(pose.value, lat, lon, speed, now))
+                            pose.value = CarDuty.pose(pose.value, lat, lon, p.num("bearing"), speed, now)
                         }
                     }
                     "driving" -> if (tripActive) driving.value = Triple(d.text("status") ?: "disengaged", d.num("v_ego") ?: 0.0, now)
@@ -396,6 +401,8 @@ object CarLink {
     private suspend fun drive(s: Session) = coroutineScope {
         Vehicles.learn(app, s)
         memory = memory.copy(sentHere = false)
+        // However the link ends, the car's ask no longer holds it: the driver's own trip or the app in front does.
+        coroutineContext.job.invokeOnCompletion { carAsks.value = false }
         while (true) {
             ending.value?.let { if (it.to == null) cancel(s, it, status.value?.held?.takeIf { h -> h in it.ids } ?: it.first) }
             val now = read(s)
@@ -403,10 +410,12 @@ object CarLink {
             ending.value?.let { follow(s, it, now) }
             val trip = app.garage.value?.active?.takeIf { it.carRoute != null }
             if (trip != null) tend(s, trip, now, this)
-            else if (ending.value == null) answerDestination(s, now, this)
+            else if (ending.value == null) answerOwn(s, now, this)
+            carAsks.value = trip == null && ending.value == null &&
+                (now?.held in adopted || CarDuty.destination(now, null, System.currentTimeMillis()) != null)
             val fast = awaiting != null || memory.pending != null
             // In front, the garage shows the car as it is, the parked blinker included.
-            val busy = trip != null || ending.value != null || foreground.value > 0
+            val busy = trip != null || ending.value != null || foreground.value > 0 || carAsks.value
             withTimeoutOrNull(if (fast) CONFIRM_POLL_MS else if (busy) TRIP_POLL_MS else IDLE_POLL_MS) { wake.receive() }
         }
     }
@@ -536,13 +545,21 @@ object CarLink {
     private var finding: Job? = null
 
     /** The phone's own fix, fresh and close enough to route the car from, when the car has none. */
-    private fun phonePose() = Whereabouts.precise()?.let { CarPose(it.lat, it.lon, null, 0.0, System.currentTimeMillis()) }
+    private fun phonePose(): CarPose? {
+        val fix = Whereabouts.precise() ?: return null
+        val moving = onroad || (pose.value?.speed ?: 0.0) > CarDuty.MOVING_MPS
+        if (!CarDuty.phoneFix(System.currentTimeMillis() - Whereabouts.fixedAt, moving)) return null
+        return CarPose(fix.lat, fix.lon, null, 0.0, Whereabouts.fixedAt)
+    }
 
     /** No position to route from: the car asked without a fix and has none now. Waits, and asks the phone too. */
     private fun noPosition(scope: CoroutineScope, at: Long) {
         trouble.value = WAITING_FOR_POSITION
         answerAfter = at + ANSWER_BACKOFF_MS
-        if (finding?.isActive != true) finding = scope.launch { Whereabouts.find(app) }
+        // Android gives an app no location while it is not in front, and this one asks for none in the background.
+        // A moving car takes only a fix seconds old, so the look asks for one that new.
+        val age = if (onroad) CarDuty.MOVING_FIX_MS else Whereabouts.PRECISE_MS
+        if (foreground.value > 0 && finding?.isActive != true) finding = scope.launch { Whereabouts.find(app, age) }
     }
 
     /** Routes the car's open request off the poll, so status reads and a cancel never wait on the server. */
@@ -592,33 +609,41 @@ object CarLink {
 
     /**
      * A destination the car has from elsewhere, comma connect's or another phone's, while this phone has no trip: the
-     * car asks for a route to it (`request.kind` route), and the phone routes there from where the car asked.
+     * car asks for a route to it (`request.kind` route), and the phone routes there. The link then owns that route,
+     * so it answers its reroutes too, to the same destination, until the car drives none of them.
      */
-    private fun answerDestination(s: Session, now: NavStatus?, scope: CoroutineScope) {
+    private fun answerOwn(s: Session, now: NavStatus?, scope: CoroutineScope) {
         val at = System.currentTimeMillis()
-        val ask = CarDuty.destination(now, destinationAnswered, at) ?: return
-        val to = ask.destination ?: return
+        keepAdopted(now)
+        val ask = CarDuty.destination(now, destinationAnswered, at)
+            ?: CarDuty.reroute(now, adopted.keys, destinationAnswered, at) ?: return
+        val to = ask.destination?.let { TurnPilot.Destination(it.lat, it.lon, it.name) } ?: adopted[now?.held] ?: return
         if (fetch?.isActive == true || at < answerAfter) return
-        val p = ask.pose?.let { CarPose(it.lat, it.lon, it.bearing, it.speed ?: 0.0, at) } ?: freshPose() ?: phonePose()
+        // The car's position now beats the one it asked from, which a refusal would only repeat.
+        val p = freshPose() ?: ask.pose?.let { CarPose(it.lat, it.lon, it.bearing, it.speed ?: 0.0, at) } ?: phonePose()
             ?: return noPosition(scope, at)
         // Each answer to the same request, which the car refused or never showed, waits longer before the next.
-        destinationTries = if (destinationAnswered?.key == ask.key) destinationTries + 1 else 0
-        answerAfter = at + minOf(ANSWER_BACKOFF_MS shl destinationTries.coerceAtMost(5), ANSWER_BACKOFF_MAX_MS)
+        val tries = destinationAnswered?.takeIf { it.key == ask.key }?.tries ?: 0
+        answerAfter = at + minOf(ANSWER_BACKOFF_MS shl tries.coerceAtMost(5), ANSWER_BACKOFF_MAX_MS)
         fetch = scope.launch {
             val from = TurnPilot.Origin(p.lat, p.lon, TurnPilot.heading(p.bearing, p.speed))
-            val place = Place(to.name.ifBlank { "Destination" }, "", lat = to.lat, lon = to.lon)
-            val found = Osm.route(place, from, fresh = true)
+            val avoid = ask.avoid?.takeIf { it.lat != 0.0 || it.lon != 0.0 }?.let { listOf(it.lat to it.lon) }.orEmpty()
+            val found = Osm.route(Place(to.name.ifBlank { "Destination" }, "", lat = to.lat, lon = to.lon), from, avoid, fresh = true)
             // The routing took a while: a trip or End begun meanwhile, or a new request, owns the car now.
-            val still = status.value?.let { CarDuty.destination(it, destinationAnswered, System.currentTimeMillis()) }
+            val t = System.currentTimeMillis()
+            val still = status.value?.let {
+                CarDuty.destination(it, destinationAnswered, t) ?: CarDuty.reroute(it, adopted.keys, destinationAnswered, t)
+            }
             if (app.garage.value?.active?.carRoute != null || ending.value != null || still?.key != ask.key) return@launch
-            val id = TurnPilot.newId(System.currentTimeMillis())
+            val id = TurnPilot.newId(t)
             // Whatever comes of it, this request is answered: a failure waits out the backoff before the next try.
-            destinationAnswered = CarDuty.Answered(id, ask.key, System.currentTimeMillis())
-            if (found == null) { Log.i(TAG, "destination: no route"); return@launch }
-            val doc = TurnPilot.route(id, ++sendSeq, System.currentTimeMillis(), from,
-                TurnPilot.Destination(to.lat, to.lon, to.name), found.steps, answers = ask.seq, parent = now?.parent)
-            val sent = try { RouteDocs.forCar(doc) } catch (e: TooLarge) { Log.i(TAG, "destination: too large"); return@launch }
-            Trips.log(app, "destination", "route", sent)
+            destinationAnswered = CarDuty.Answered(id, ask.key, t, tries + 1)
+            if (found == null) { Log.i(TAG, "own answer: no route"); return@launch }
+            val doc = TurnPilot.route(id, ++sendSeq, t, from, to, found.steps, answers = ask.seq, parent = now?.parent)
+            val sent = try { RouteDocs.forCar(doc) } catch (e: TooLarge) { Log.i(TAG, "own answer: too large"); return@launch }
+            Trips.log(app, "destination", ask.kind, sent)
+            adopted[id] = to
+            saveAdopted()
             try {
                 set(s, buildJsonObject {
                     put("TurnPilotRoute", sent)
@@ -626,8 +651,30 @@ object CarLink {
                     put("TurnPilotPhone", TurnPilot.hello(++sendSeq, System.currentTimeMillis()))
                 })
             } catch (e: RpcError) {
-                Log.i(TAG, "destination answer: ${e.message}")
+                Log.i(TAG, "own answer: ${e.message}")
             }
+        }
+    }
+
+    /** Forgets the routes the link owns once the car drives, holds and asks for none of them. */
+    private fun keepAdopted(now: NavStatus?) {
+        if (now == null || adopted.isEmpty()) return
+        val asking = now.held == null && RouteAsk.of(now)?.kind == "route"
+        if (now.held in adopted || now.route.waiting in adopted || now.route.id in adopted || asking) return
+        adopted.clear()
+        saveAdopted()
+    }
+
+    private fun saveAdopted() {
+        val all = buildJsonObject { adopted.forEach { (id, to) -> put(id, to.json()) } }
+        endingStore.edit().putString("adopted", all.toString()).apply()
+    }
+
+    private fun loadAdopted() = runCatching {
+        json.parseToJsonElement(endingStore.getString("adopted", null) ?: return@runCatching).jsonObject.forEach { (id, v) ->
+            val o = v.jsonObject
+            adopted[id] = TurnPilot.Destination(o["lat"]!!.jsonPrimitive.double, o["lon"]!!.jsonPrimitive.double,
+                o["name"]?.jsonPrimitive?.contentOrNull.orEmpty())
         }
     }
 

@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.input.nestedscroll.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -47,6 +48,7 @@ internal fun DestinationPicker(state: CompanionState, picker: DrivePicker, plan:
 internal fun PickerContent(state: CompanionState, picker: DrivePicker, plan: RoutePlan, suggestions: List<Suggestion>,
                            modifier: Modifier, dismiss: () -> Unit) {
     val focus = LocalFocusManager.current
+    val context = LocalContext.current
     val reduced = LocalReduced.current
     val setup = picker.setup
     fun select(place: Place) {
@@ -72,8 +74,9 @@ internal fun PickerContent(state: CompanionState, picker: DrivePicker, plan: Rou
     }
     BoxWithConstraints(modifier.fillMaxSize().nestedScroll(atTop)) {
         val gap = if (maxHeight < Space.row * 6) Space.sm else Space.lg
-        // With no suggestions or chosen place, leave all available space to the map.
-        val summary by animateDpAsState(if (plan.idle) Space.lg else Space.hit,
+        // With no suggestions or chosen place, leave all available space to the map. A place being routed keeps the
+        // full row, so the routing or waiting line clears the gesture bar.
+        val summary by animateDpAsState(if (plan.idle && !picker.searching) Space.lg else Space.hit,
             if (reduced) snap() else tween(150), label = "Preview details")
         val available = maxHeight - Space.button - gap * 2 - Space.hit
         val capacity = ((available - Space.row * 2) / Space.row).toInt().coerceIn(1, 4)
@@ -127,7 +130,7 @@ internal fun PickerContent(state: CompanionState, picker: DrivePicker, plan: Rou
             }
             Box(Modifier.height(summary), contentAlignment = Alignment.Center) {
                 val details = when {
-                    picker.searching -> if (state.current.ble && carOrigin() == null) "Waiting for the car’s position" else "Routing"
+                    picker.searching -> if (state.current.ble && carOrigin() == null) Whereabouts.waiting(context) else "Routing"
                     plan.idle -> if (state.current.ble) Osm.failure ?: Osm.ATTRIBUTION else ""
                     else -> {
                         val minutes = (plan.durationMs + 59_999) / 60_000

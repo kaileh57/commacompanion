@@ -2,8 +2,12 @@ package app.comma.core
 
 import kotlin.math.roundToInt
 
-/** Where the car is by its own GPS, from the link's `trip` telemetry. [speed] is m/s. */
-data class CarPose(val lat: Double, val lon: Double, val bearing: Double?, val speed: Double, val atMs: Long) {
+/**
+ * Where the car is by its own GPS, from the link's `trip` telemetry. [speed] is m/s. [atMs] is when the car was there;
+ * [lost] marks a fix the comma keeps repeating after losing it.
+ */
+data class CarPose(val lat: Double, val lon: Double, val bearing: Double?, val speed: Double, val atMs: Long,
+                   val lost: Boolean = false) {
     val point get() = Point.at(lat, lon)
 }
 

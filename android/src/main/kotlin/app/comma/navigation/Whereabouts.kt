@@ -27,7 +27,7 @@ internal object Whereabouts {
     /** Fixes closer together than this are the same parking spot. */
     private const val SAME_SPOT = 30.0
     private const val PRECISE_M = 30f
-    private const val PRECISE_MS = 60_000L
+    const val PRECISE_MS = 60_000L
     val permissions = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
 
     /** The last fix, or null until the phone allows one and finds it. */
@@ -40,7 +40,9 @@ internal object Whereabouts {
 
     /** How sure and how recent the last fix was, for routing a car from the phone. */
     private var accuracy by mutableStateOf<Float?>(null)
-    private var fixedAt by mutableStateOf(0L)
+    /** When the last fix was taken. */
+    var fixedAt by mutableStateOf(0L)
+        private set
 
     /** The phone's fix when it is fresh and within [PRECISE_M], or null: a car judges a route's start against it. */
     fun precise(now: Long = System.currentTimeMillis()) =
@@ -49,8 +51,21 @@ internal object Whereabouts {
     fun allowed(context: Context) =
         permissions.any { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
+    /** Precise location allowed, which a route for the car needs; Approximate alone is kilometres out. */
+    fun fine(context: Context) =
+        context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    /** Why the picker waits for the car rather than routing from the phone. */
+    fun waiting(context: Context) = when {
+        !LocationManagerCompat.isLocationEnabled(context.getSystemService(LocationManager::class.java)) ->
+            "Location off · waiting for the car"
+        allowed(context) && !fine(context) -> "Precise location off · waiting for the car"
+        else -> "Waiting for the car’s position"
+    }
+
+    /** Looks for a fix newer than [freshMs] and within [PRECISE_M], unless the last one already is. */
     @SuppressLint("MissingPermission")
-    suspend fun find(context: Context) {
+    suspend fun find(context: Context, freshMs: Long = PRECISE_MS) {
         if (allowed(context)) runCatching {
             val manager = context.getSystemService(LocationManager::class.java)
             val on = manager.getProviders(true)
@@ -59,10 +74,15 @@ internal object Whereabouts {
             val best = listOfNotNull(fused, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
                 .firstOrNull { it in on }
             // A fix too old or too vague to route the car from asks for a new one, as precise() would refuse it.
-            val stale = last == null || System.currentTimeMillis() - last.time > PRECISE_MS ||
+            val stale = last == null || System.currentTimeMillis() - last.time > freshMs ||
                 !last.hasAccuracy() || last.accuracy > PRECISE_M
             val fresh = if (stale && best != null) withTimeoutOrNull(WAIT_MS) { now(manager, best) } else null
-            (fresh ?: last)?.let { fix ->
+            // A coarse first answer, Wi-Fi before GPS has warmed up say, does not displace a fix the car can use.
+            val usable = listOfNotNull(fresh, last).firstOrNull {
+                it.hasAccuracy() && it.accuracy <= PRECISE_M && System.currentTimeMillis() - it.time < PRECISE_MS
+            }
+            // Nor does it replace a fix still precise: the picker's route would drop for a worse one.
+            (usable ?: (fresh ?: last).takeIf { precise() == null })?.let { fix ->
                 val next = Point.at(fix.latitude, fix.longitude)
                 accuracy = if (fix.hasAccuracy()) fix.accuracy else null
                 fixedAt = fix.time
